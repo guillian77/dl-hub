@@ -1,0 +1,152 @@
+"""Client minimal de l'API web qBittorrent (recherche et ajout de torrents)."""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Optional
+
+import httpx
+
+
+class QbitError(RuntimeError):
+    """Erreur générique côté qBittorrent."""
+
+
+class QbitAuthError(QbitError):
+    """Identifiants qBittorrent refusés."""
+
+
+class QbitClient:
+    """Session HTTP qBittorrent avec cookie SID persisté.
+
+    L'API qBittorrent s'authentifie par cookie de session : ``POST
+    /api/v2/auth/login`` renvoie ``Ok.`` et pose le cookie ``SID``, réutilisé
+    ensuite pour tous les appels.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        username: str,
+        password: str,
+        timeout: float = 10.0,
+        transport: Optional[httpx.BaseTransport] = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._username = username
+        self._password = password
+        self._client = httpx.Client(
+            base_url=self.base_url,
+            timeout=timeout,
+            transport=transport,
+            follow_redirects=True,
+        )
+        self._logged_in = False
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> "QbitClient":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def login(self) -> None:
+        response = self._client.post(
+            "/api/v2/auth/login",
+            data={"username": self._username, "password": self._password},
+        )
+        if response.status_code != 200:
+            raise QbitAuthError(f"login qBittorrent: HTTP {response.status_code}")
+        # qBittorrent répond « Fails. » avec un code 200 en cas de refus.
+        if response.text.strip() != "Ok.":
+            raise QbitAuthError("login qBittorrent refusé")
+        self._logged_in = True
+
+    def _ensure_login(self) -> None:
+        if not self._logged_in:
+            self.login()
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        self._ensure_login()
+        response = self._client.request(method, path, **kwargs)
+        if response.status_code in (401, 403):
+            # Cookie expiré : une seule nouvelle tentative après re-login.
+            self._logged_in = False
+            self.login()
+            response = self._client.request(method, path, **kwargs)
+        return response
+
+    # -- recherche ---------------------------------------------------------
+    def search_start(self, query: str, category: str = "all") -> int:
+        response = self._request(
+            "POST",
+            "/api/v2/search/start",
+            data={"pattern": query, "category": category, "plugins": "all"},
+        )
+        if response.status_code != 200:
+            raise QbitError(f"search/start: HTTP {response.status_code}")
+        payload = response.json()
+        search_id = payload.get("id")
+        if search_id is None:
+            raise QbitError("search/start: réponse sans id")
+        return int(search_id)
+
+    def search_results(self, search_id: int, limit: int = 100) -> list[dict[str, Any]]:
+        response = self._request(
+            "GET",
+            "/api/v2/search/results",
+            params={"id": search_id, "limit": limit, "offset": 0},
+        )
+        if response.status_code != 200:
+            raise QbitError(f"search/results: HTTP {response.status_code}")
+        payload = response.json()
+        return list(payload.get("results") or [])
+
+    def search(
+        self,
+        query: str,
+        *,
+        poll_interval: float = 0.2,
+        search_timeout: float = 20.0,
+    ) -> list[dict[str, Any]]:
+        """Lance une recherche puis attend la fin de l'exécution."""
+        search_id = self.search_start(query)
+        deadline = time.monotonic() + search_timeout
+        while True:
+            response = self._request(
+                "GET", "/api/v2/search/results", params={"id": search_id, "limit": 100, "offset": 0}
+            )
+            if response.status_code != 200:
+                raise QbitError(f"search/results: HTTP {response.status_code}")
+            payload = response.json()
+            results = list(payload.get("results") or [])
+            status = payload.get("status", "Stopped")
+            if status == "Stopped" or time.monotonic() >= deadline:
+                return results
+            time.sleep(poll_interval)
+
+    # -- torrents ----------------------------------------------------------
+    def add_torrent(
+        self,
+        urls: str,
+        savepath: Optional[str] = None,
+        category: Optional[str] = None,
+    ) -> None:
+        data: dict[str, str] = {"urls": urls}
+        if savepath:
+            data["savepath"] = savepath
+        if category:
+            data["category"] = category
+        response = self._request("POST", "/api/v2/torrents/add", data=data)
+        if response.status_code != 200:
+            raise QbitError(f"torrents/add: HTTP {response.status_code}")
+        if response.text.strip() not in ("Ok.", ""):
+            raise QbitError(f"torrents/add refusé: {response.text.strip()}")
+
+    def torrents_info(self) -> list[dict[str, Any]]:
+        response = self._request("GET", "/api/v2/torrents/info")
+        if response.status_code != 200:
+            raise QbitError(f"torrents/info: HTTP {response.status_code}")
+        return list(response.json() or [])
