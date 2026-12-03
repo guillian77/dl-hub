@@ -1,0 +1,35 @@
+[
+  {
+    "fileName": "Andor S01E01 1080p FRENCH WEB-DL",
+    "fileUrl": "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=Andor.S01E01",
+    "siteUrl": "https://tracker.example/andor-s01e01",
+    "size": 1610612736,
+    "seeds": 500,
+    "leechs": 20,
+    "engineName": "Torrent9",
+    "pubDate": "2026-11-20T10:00:00Z",
+    "category": "TV"
+  },
+  {
+    "fileName": "Andor S01E02 720p VOSTFR HDTV",
+    "fileUrl": "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&dn=Andor.S01E02",
+    "siteUrl": "https://tracker.example/andor-s01e02",
+    "size": 734003200,
+    "seeds": 30,
+    "leechs": 4,
+    "engineName": "Torrent9",
+    "pubDate": "2026-11-21T10:00:00Z",
+    "category": "TV"
+  },
+  {
+    "fileName": "The Bear S02 1080p ENGLISH WEB-DL",
+    "fileUrl": "magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee&dn=The.Bear.S02",
+    "siteUrl": "https://tracker.example/the-bear-s02",
+    "size": 8589934592,
+    "seeds": 120,
+    "leechs": 10,
+    "engineName": "Torrent9",
+    "pubDate": "2026-11-22T10:00:00Z",
+    "category": "TV"
+  }
+]

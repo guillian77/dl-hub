@@ -1,0 +1,38 @@
+[
+  {
+    "title": "Andor S01E01 1080p FRENCH WEB-DL",
+    "size": 1610612736,
+    "seeders": 800,
+    "leechers": 12,
+    "magnetUrl": "magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd&dn=Andor.S01E01",
+    "downloadUrl": "https://indexer.example/download/andor-s01e01",
+    "infoHash": "dddddddddddddddddddddddddddddddddddddddd",
+    "indexer": "Torrent9",
+    "publishDate": "2026-11-20T10:05:00Z",
+    "categories": [{"id": 5000, "name": "TV"}]
+  },
+  {
+    "title": "Andor S01E03 2160p MULTI FRENCH",
+    "size": 4294967296,
+    "seeders": 50,
+    "leechers": 3,
+    "magnetUrl": "magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&dn=Andor.S01E03",
+    "downloadUrl": "https://indexer.example/download/andor-s01e03",
+    "infoHash": "cccccccccccccccccccccccccccccccccccccccc",
+    "indexer": "World-torrent",
+    "publishDate": "2026-11-23T10:00:00Z",
+    "categories": [{"id": 5000, "name": "TV"}]
+  },
+  {
+    "title": "Random English Movie 1080p ENGLISH",
+    "size": 1073741824,
+    "seeders": 5,
+    "leechers": 1,
+    "magnetUrl": "magnet:?xt=urn:btih:ffffffffffffffffffffffffffffffffffffffff&dn=Random",
+    "downloadUrl": "https://indexer.example/download/random",
+    "infoHash": "ffffffffffffffffffffffffffffffffffffffff",
+    "indexer": "Torrent9",
+    "publishDate": "2026-11-24T10:00:00Z",
+    "categories": [{"id": 2000, "name": "Movies"}]
+  }
+]
