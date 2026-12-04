@@ -1,8 +1,8 @@
 """Parseur Annuaire-Téléchargement (mirroir .design).
 
-Recherche : ``GET /?p=films&search=<query>``.
+Recherche : ``GET /?p=films&search=<query>`` et ``/?p=series&search=<query>``.
 Résultats : cartes ``div.statcard-fiche`` dans un lien. Fiche :
-``/?p=film&id=<id-slug>``.
+``/?p=film&id=<id-slug>`` ou ``/?p=serie&id=<id-slug>``.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from app.sources.ddl.base import (
     detect_language_fr,
     detect_quality,
     first_download_link,
+    is_ddl_detail_href,
     parse_size,
 )
 
@@ -54,7 +55,7 @@ class AnnuaireTelechargementSource(DdlSource):
                 continue
             href = (link.attributes.get("href") or "").strip()
             title_node = card.css_first(".titref")
-            if not href or title_node is None:
+            if not href or title_node is None or not is_ddl_detail_href(href):
                 continue
             title = title_node.text(strip=True, separator=" ")
             if not title:

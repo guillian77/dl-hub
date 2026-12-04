@@ -1,7 +1,8 @@
 """Parseur Extreme-Download (mirroir .design, ex-.top/.al).
 
-Recherche : ``GET /?p=films&search=<query>``.
-Résultats : liens ``a.top-last.thumbnails``. Fiche : ``/?p=film&id=<id-slug>``.
+Recherche : ``GET /?p=films&search=<query>`` et ``/?p=series&search=<query>``.
+Résultats : liens ``a.top-last.thumbnails``. Fiche : ``/?p=film&id=<id-slug>``
+ou ``/?p=serie&id=<id-slug>`` (une fiche de série liste les épisodes).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from app.sources.ddl.base import (
     detect_language_fr,
     detect_quality,
     first_download_link,
+    is_ddl_detail_href,
     parse_size,
 )
 
@@ -30,7 +32,7 @@ class ExtremeDownSource(DdlSource):
         for link in tree.css("a.top-last.thumbnails"):
             href = (link.attributes.get("href") or "").strip()
             title_node = link.css_first(".top-title")
-            if not href or title_node is None:
+            if not href or title_node is None or not is_ddl_detail_href(href):
                 continue
             title = title_node.text(strip=True, separator=" ")
             if not title:
