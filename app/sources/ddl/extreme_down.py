@@ -7,6 +7,7 @@ ou ``/?p=serie&id=<id-slug>`` (une fiche de série liste les épisodes).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from selectolax.lexbor import LexborHTMLParser
@@ -20,6 +21,13 @@ from app.sources.ddl.base import (
     is_ddl_detail_href,
     parse_size,
 )
+
+# Fiche de série : le nom seul ne dit ni la saison ni la version.
+_SERIE_HREF = re.compile(r"[?&]p=serie&id=", re.IGNORECASE)
+
+
+def _one_space(text: str) -> str:
+    return " ".join(text.split())
 
 
 class ExtremeDownSource(DdlSource):
@@ -39,6 +47,13 @@ class ExtremeDownSource(DdlSource):
                 continue
             release = link.css_first(".top-lasttitle")
             release_text = release.text(strip=True, separator=" ") if release else ""
+            release_text = _one_space(release_text)
+            # Les cartes films portent un titre complet (``Avatar : la voie de
+            # l'eau``) : inchangées. Les cartes séries n'exposent que le nom ;
+            # saison et version vivent dans ``.top-lasttitle`` (« S01 VF
+            # (+E10) »). Sans ce suffixe, 12 saisons deviennent « The Expanse ».
+            if release_text and _SERIE_HREF.search(href):
+                title = f"{_one_space(title)} {release_text}"
             year = link.css_first(".top-year")
             published = f"{year.text(strip=True)}-01-01T00:00:00" if year else None
             items.append(
