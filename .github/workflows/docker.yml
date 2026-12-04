@@ -1,3 +1,24 @@
+# Construction et publication de l'image Docker sur GHCR.
+#
+# ORDRE DE FUSION OBLIGATOIRE
+# ---------------------------
+# L'image est construite à partir du `Dockerfile` de la racine, livré par la
+# PR #25 (`feat/lot-4-conteneur`). La branche `ci/docker-publish` ne le contient
+# pas : la PR #25 doit donc être fusionnée AVANT la PR #24.
+# Si ce n'est pas le cas (ou si quelqu'un pousse directement sur `master`), le
+# job `build` s'arrête à l'étape « Vérification du Dockerfile » avec un message
+# explicite, sans tenter de construction ni de publication.
+#
+# DÉCLENCHEURS ET ÉTIQUETTES
+# --------------------------
+#   push sur `master`        -> master, sha-<court>, latest   (publication)
+#   push d'un tag `vX.Y.Z`   -> X.Y.Z, X.Y, vX.Y.Z, sha-<court> (jamais latest)
+#   workflow_dispatch        -> reconstruction manuelle ; ne publie que si
+#                               l'entrée `publier` est cochée, afin de ne pas
+#                               écraser `latest` depuis une branche de travail.
+# Aucun déclencheur `pull_request` : la construction n'est volontairement pas
+# jouée sur les PR. En revanche, les tests tournent avant chaque publication et
+# une image dont la suite est rouge n'est jamais poussée (`needs: tests`).
 name: Image Docker
 
 on:
@@ -5,23 +26,73 @@ on:
     branches: [master]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publier:
+        description: "Publier l'image sur GHCR (sinon construction seule, sans push)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  packages: write
 
 env:
   IMAGE: ghcr.io/guillian77/dl-hub
 
+# Deux exécutions sur la même réf ne doivent pas se disputer l'étiquette
+# `latest` : on les sérialise au lieu de les annuler en cours de push.
+concurrency:
+  group: image-docker-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build:
+  tests:
+    name: Tests (pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Installation des dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Suite de tests
+        run: python -m pytest -q
+
+  build:
+    name: Construction et publication
+    # Porte bloquante : aucune image n'est construite ni publiée si les tests
+    # échouent ou sont annulés (`needs` couvre les deux cas).
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérification du Dockerfile
+        run: |
+          if [ ! -f Dockerfile ]; then
+            echo "::error file=Dockerfile,line=1,title=Dockerfile absent::Le Dockerfile est introuvable à la racine du dépôt. La PR #25 (feat/lot-4-conteneur), qui l'apporte, doit être fusionnée avant la PR #24. Aucune image n'a été construite."
+            echo "Dockerfile absent : la PR #25 (feat/lot-4-conteneur) doit être fusionnée avant la PR #24." >&2
+            exit 1
+          fi
+          echo "Dockerfile présent : $(wc -l < Dockerfile) lignes."
 
       - uses: docker/setup-buildx-action@v3
 
       - name: Authentification GHCR
+        if: ${{ github.event_name == 'push' || inputs.publier }}
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -35,15 +106,18 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=ref,event=branch
-            type=sha,prefix=sha-
+            type=ref,event=tag
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Construction et publication
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          file: ./Dockerfile
+          push: ${{ github.event_name == 'push' || inputs.publier }}
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
