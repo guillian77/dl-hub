@@ -1,0 +1,7 @@
+[
+  {"name": "alertes sources", "script": "dlhub_alert.py", "schedule": "15m", "role": "alerte si une source change d'état ou si le service tombe"},
+  {"name": "avancement", "script": "dlhub_status.py", "schedule": "20m", "role": "résumé du dépôt quand il change"},
+  {"name": "veille d'une série", "script": "dlhub_monitor.py", "schedule": "30m", "role": "progression et nouvelles sources VF"},
+  {"name": "point du matin", "script": "dlhub_digest.py", "schedule": "30 7 * * *", "role": "bilan quotidien"},
+  {"name": "liste de téléchargements", "script": "dlhub_wishlist.py", "schedule": "180m", "role": "gère la liste de façon autonome"}
+]
