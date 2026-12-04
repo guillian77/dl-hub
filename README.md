@@ -9,6 +9,9 @@ homelab Unraid, piloté depuis un agent Discord.
 
 La spécification fonctionnelle vit dans [`docs/SPEC.md`](docs/SPEC.md).
 Le protocole de l'équipe de développement est dans [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Le contrat HTTP complet est dans [`docs/API.md`](docs/API.md).
+Les agents (Claude Code, Codex, Hermes…) commencent par [`AGENTS.md`](AGENTS.md) :
+prérequis, commandes exactes, conventions et pièges vérifiés.
 
 ## État
 
