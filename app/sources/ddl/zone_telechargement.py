@@ -1,7 +1,8 @@
 """Parseur Zone-Téléchargement (mirroir .design, ex-.ws).
 
-Recherche : ``GET /?p=films&search=<query>``.
-Résultats : blocs ``div.cover_global``. Fiche : ``/?p=film&id=<id-slug>``.
+Recherche : ``GET /?p=films&search=<query>`` et ``/?p=series&search=<query>``.
+Résultats : blocs ``div.cover_global``. Fiche : ``/?p=film&id=<id-slug>`` ou
+``/?p=serie&id=<id-slug>`` (une fiche de série liste les épisodes).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from app.sources.ddl.base import (
     detect_language_fr,
     detect_quality,
     first_download_link,
+    is_ddl_detail_href,
     parse_date_fr,
     parse_size,
 )
@@ -36,13 +38,15 @@ class ZoneTelechargementSource(DdlSource):
         tree = LexborHTMLParser(html)
         items: list[DdlItem] = []
         for block in tree.css("div.cover_global"):
-            link = block.css_first('a[href*="p=film&id="]')
+            link = block.css_first(
+                'a[href*="p=film&id="], a[href*="p=serie&id="]'
+            )
             heading = block.css_first(".cover_infos_title a") or link
             if link is None or heading is None:
                 continue
             href = (link.attributes.get("href") or "").strip()
             title = heading.text(strip=True, separator=" ")
-            if not href or not title:
+            if not href or not title or not is_ddl_detail_href(href):
                 continue
             release = block.css_first(".detail_release")
             release_text = release.text(strip=True, separator=" ") if release else ""

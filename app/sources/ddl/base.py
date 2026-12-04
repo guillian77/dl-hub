@@ -66,6 +66,8 @@ _FRENCH_MONTHS = {
 _DATE_FR = re.compile(
     r"(\d{1,2})\s+([A-Za-zéûôà]+)\s+(\d{4})", re.IGNORECASE
 )
+# Fiches films ET séries : ``?p=film&id=…`` / ``?p=serie&id=…``.
+_DETAIL_HREF = re.compile(r"[?&]p=(?:film|serie)&id=", re.IGNORECASE)
 
 
 @dataclass
@@ -130,13 +132,25 @@ def detect_language_fr(text: Optional[str]) -> Optional[str]:
     return None
 
 
+def is_ddl_detail_href(href: Optional[str]) -> bool:
+    """Vrai pour une fiche de film ou de série (``p=film|serie&id=``)."""
+    return bool(href and _DETAIL_HREF.search(href))
+
+
 class DdlSource(BaseSource):
     """Classe de base : recherche HTTP, parsing, enrichissement borné."""
 
     kind = "ddl"
     base_url = ""
     search_path = "/"
+    # Première section historique, conservée pour les sources simples et la sonde.
     search_params: dict[str, str] = {"p": "films", "search": "{query}"}
+    # Toutes les sections interrogées : films ET séries. Un même parseur traite
+    # les deux, les résultats sont fusionnés sans doublon par ``_search``.
+    search_sections: tuple[dict[str, str], ...] = (
+        {"p": "films", "search": "{query}"},
+        {"p": "series", "search": "{query}"},
+    )
     detail_limit = 6
 
     def __init__(
@@ -184,10 +198,41 @@ class DdlSource(BaseSource):
     def _search(self, query: str, filters: dict[str, Any]) -> list[Result]:
         if not query.strip():
             return []
-        params = {key: value.format(query=query) for key, value in self.search_params.items()}
-        response = self._get(self.search_path, params=params)
-        items = self.parse_search(response.text)
-        items = [item for item in items if item.title and item.page_url][:12]
+        batches: list[list[DdlItem]] = []
+        errors: list[Exception] = []
+        for template in self.search_sections:
+            params = {key: value.format(query=query) for key, value in template.items()}
+            try:
+                response = self._get(self.search_path, params=params)
+            except Exception as exc:  # noqa: BLE001 - une section en panne n'annule pas l'autre
+                errors.append(exc)
+                batches.append([])
+                continue
+            batches.append(self.parse_search(response.text))
+        if errors and len(errors) == len(self.search_sections):
+            raise errors[0]
+
+        # Fusion en tourniquet : films puis séries, sans doublon de fiche. Une
+        # section qui rend beaucoup de résultats ne peut pas affamer l'autre.
+        items: list[DdlItem] = []
+        seen: set[str] = set()
+        depth = max((len(batch) for batch in batches), default=0)
+        for index in range(depth):
+            for batch in batches:
+                if index >= len(batch):
+                    continue
+                item = batch[index]
+                if not item.title or not item.page_url:
+                    continue
+                key = item.page_url.rstrip("/")
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(item)
+                if len(items) >= 12:
+                    break
+            if len(items) >= 12:
+                break
         items = self.enrich(items)
         return [
             Result(
