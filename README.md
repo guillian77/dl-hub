@@ -164,6 +164,14 @@ externe). Il est protégé par un jeton partagé :
 `GET /health` et `GET /sources` restent **publics** : ils ne font que lire un
 état déjà calculé, sans lancer d'action ni toucher qBittorrent.
 
+`GET /health` répond **toujours** `200` (rapport complet dans le corps :
+`status`, `sources`, `maintenance`). La sonde de disponibilité utilisée par le
+HEALTHCHECK est `GET /readyz` : `200` quand tout est prêt, `503` dès qu'une
+source configurée est en `error`/`degraded` ou que `/watch` n'est pas un vrai
+point de montage. Son corps porte un tableau `problems` qui nomme la cause.
+Une source configurée mais jamais sondée (`unknown`) ne bloque pas : le premier
+démarrage reste possible.
+
 ### Ce qui reste manuel
 
 - **La liste des plugins** : `PLUGIN_SOURCES` est une liste d'URL de fichiers
@@ -215,6 +223,7 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
 | `QBIT_GRAB_TIMEOUT` | Attente max. (s) de l'apparition d'un torrent après un grab plugin | `15` |
 | `JD_WATCH_DIR` | Dossier surveillé par JDownloader (FolderWatch) ; vide = envoi DDL désactivé | vide |
+| `JD_WATCH_STRICT` | `1` = refuser de démarrer si `JD_WATCH_DIR` n'est pas un vrai point de montage ; `0` = avertir et passer `/readyz` en `503` | `0` |
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
 | `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
@@ -231,6 +240,10 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 
 Procédure complète : [`docs/INSTALL.md`](docs/INSTALL.md). Résumé Unraid :
 
+0. authentifier le registre : le dépôt et le paquet GHCR sont **privés**, donc
+   un jeton GitHub `read:packages` est obligatoire avant tout `pull` :
+   `echo "$PAT" | docker login ghcr.io -u guillian77 --password-stdin`
+   (voir [`docs/INSTALL.md`](docs/INSTALL.md#31-authentification-du-registre-obligatoire)) ;
 1. récupérer l'image (`ghcr.io/guillian77/dl-hub:latest`) ou la construire :
    `docker build -t ghcr.io/guillian77/dl-hub:latest .` ;
 2. installer le template :
@@ -258,7 +271,8 @@ ici, faute de démon Docker dans l'environnement de développement. Le Dockerfil
 le template et le compose sont vérifiés statiquement par
 `tests/test_lot4_config.py`, et l'application a été démarrée en local avec les
 variables exactes du template (`/health` répond `200`), mais `docker build`,
-l'UID réel dans le conteneur (`docker exec dl-hub id`), le HEALTHCHECK Docker et
+l'UID réel du PID 1 dans le conteneur (`cat /proc/1/status`, pas
+`docker exec ... id` qui s'exécute en root), le HEALTHCHECK Docker et
 le déploiement Unraid restent à valider au premier démarrage réel. Le détail
 est dans [`docs/INSTALL.md`](docs/INSTALL.md#9-limites-connues).
 
