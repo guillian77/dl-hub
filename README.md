@@ -297,6 +297,34 @@ python -m app.main
 `uvicorn app.main:app --host 0.0.0.0 --port 8089` reste possible, mais le port y
 est alors codé en dur et `PORT` est ignoré.
 
+## Interface web
+
+Une interface de recherche et de sélection est servie par le même processus,
+**sous le préfixe `/ui`**, sans build front ni dépendance JavaScript externe.
+L'API JSON ci-dessous n'est pas déplacée : `/ui` et `/search` sont deux
+surfaces distinctes du même service.
+
+| Page | Rôle |
+| --- | --- |
+| `GET /ui` | formulaire de recherche (titre, type torrent/DDL, seeders min., langue) |
+| `GET /ui/search?q=...` | résultats : titre, seeders, taille (Go/Mo), source, qualité, langue, bouton « Prendre » |
+| `POST /ui/grab` | envoi d'un résultat, statut réel (`added`, `duplicate`, erreur) renvoyé par `/grab` |
+| `GET /ui/history` | 30 derniers téléchargements avec statut |
+| `GET /ui/sources` | état des sources (`ok`, `degraded`, `error`, `disabled`), dernière vérification, latence |
+
+Un résultat sans lien de téléchargement réel (fiche DDL sans lien dl-protect,
+torrent sans aimant ni `.torrent`) est affiché avec un bouton **désactivé** et
+l'explication ; aucun envoi n'est tenté. Le clic « Prendre » met à jour la
+ligne sans recharger la page quand JavaScript est disponible ; sinon le
+formulaire classique renvoie une page de résultat.
+
+**Sécurité** : aucune authentification en v1. L'interface ne montre aucun
+secret et n'expose que des données déjà publiques côté sources. Elle est
+destinée au **réseau local uniquement** : ne pas publier le port du service
+(`8089` par défaut) sur Internet, ni via une redirection de box, ni via un
+reverse proxy ouvert. Si un accès distant est nécessaire, passer par le VPN du
+foyer plutôt que d'exposer l'interface.
+
 ## API
 
 ```bash

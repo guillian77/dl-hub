@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Historique — dl-hub{% endblock %}
+{% block content %}
+<h1>Historique des téléchargements</h1>
+<p class="muted small">{{ rows|length }} entrée{{ 's' if rows|length != 1 else '' }} affichée{{ 's' if rows|length != 1 else '' }} ({{ limit }} dernières maximum).</p>
+
+{% if rows %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Titre</th>
+        <th>Source</th>
+        <th>Type</th>
+        <th>Statut</th>
+        <th>Cible</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td data-label="Date">{{ row.added_at|human_time }}</td>
+        <td class="title-cell"><div class="title">{{ row.title }}</div></td>
+        <td data-label="Source">{{ row.source }}</td>
+        <td data-label="Type">{{ row.kind|kind_label }}</td>
+        <td data-label="Statut">
+          <span class="status-pill {{ row.status|tone }}">{{ row.status|status_label }}</span>
+        </td>
+        <td data-label="Cible" class="small">{{ row.target }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="table-wrap"><p class="empty">Aucun téléchargement enregistré pour l'instant.</p></div>
+{% endif %}
+{% endblock %}

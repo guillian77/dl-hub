@@ -44,6 +44,7 @@ from app.sources.ddl import DDL_SOURCES
 from app.sources.ddl.base import is_ddl_page_url
 from app.sources.prowlarr import ProwlarrSource
 from app.sources.qbit_plugins import QbitPluginsSource
+from app.web import create_web_router
 
 MAX_CATALOG = 1000
 
@@ -371,8 +372,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"job inconnu: {job}")
         return scheduler.run_now(job)
 
-    @app.post("/search")
-    def search(request: SearchRequest) -> dict[str, Any]:
+    def run_search(request: SearchRequest) -> dict[str, Any]:
         filters = request.model_dump()
         if sources:
             with ThreadPoolExecutor(max_workers=len(sources)) as pool:
@@ -396,6 +396,11 @@ def create_app(
             "results": [result.model_dump() for result in ordered],
             "sources": {state.name: state.as_dict() for state in registry.all()},
         }
+
+    @app.post("/search")
+    def search(request: SearchRequest) -> dict[str, Any]:
+        """Recherche agrégée (API JSON, comportement inchangé)."""
+        return run_search(request)
 
     def _duplicate_ddl(existing: dict[str, Any], result_id: str) -> GrabResponse:
         return GrabResponse(
@@ -468,8 +473,7 @@ def create_app(
             path=routed.get("path"),
         )
 
-    @app.post("/grab", response_model=GrabResponse)
-    def grab(request: GrabRequest) -> GrabResponse:
+    def do_grab(request: GrabRequest) -> GrabResponse:
         if not request.url and not request.result_id:
             raise HTTPException(status_code=400, detail="fournir result_id ou url")
         # 1) URL DDL fournie directement : routage JDownloader sans recherche.
@@ -580,10 +584,26 @@ def create_app(
             added_at=row["added_at"],
         )
 
+    @app.post("/grab", response_model=GrabResponse)
+    def grab(request: GrabRequest) -> GrabResponse:
+        """Envoi d'un résultat (API JSON, comportement inchangé)."""
+        return do_grab(request)
+
     @app.get("/history")
     def get_history(limit: int = Query(default=30, ge=1, le=200)) -> dict[str, Any]:
         rows = history.list(limit)
         return {"limit": limit, "count": len(rows), "downloads": rows}
+
+    # Interface web (lot 5) : tout est monté sous /ui, l'API JSON ci-dessus
+    # garde ses chemins et ses réponses à l'identique.
+    app.include_router(
+        create_web_router(
+            registry=registry,
+            history=history,
+            search=run_search,
+            grab=do_grab,
+        )
+    )
 
     return app
 
