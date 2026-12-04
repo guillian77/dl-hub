@@ -280,7 +280,7 @@ def create_app(
                 if callable(close):
                     close()
 
-    app = FastAPI(title="dl-hub", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="dl-hub", version="0.4.1", lifespan=lifespan)
     app.state.settings = settings
     app.state.registry = registry
     app.state.history = history
@@ -303,7 +303,7 @@ def create_app(
         degraded = any(s.status in ("error", "degraded") for s in configured)
         return {
             "status": "degraded" if degraded else "ok",
-            "version": "0.4.0",
+            "version": "0.4.1",
             "sources": states,
             "maintenance": scheduler.status() if scheduler is not None else {"enabled": False},
         }
@@ -335,7 +335,7 @@ def create_app(
                 problems.append(problem)
         body: dict[str, Any] = {
             "status": "ready" if not problems else "not-ready",
-            "version": "0.4.0",
+            "version": "0.4.1",
             "problems": problems,
             "sources": {state.name: state.as_dict() for state in registry.all()},
         }
