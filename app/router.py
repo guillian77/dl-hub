@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from urllib.parse import urlparse
+from typing import Any, Optional
 
 from app.clients.qbittorrent import QbitClient
 from app.models import Result
@@ -46,10 +47,17 @@ class TorrentRouter:
             return self._response(url)
 
         # 3) Résultat de plugin qBittorrent : l'URL est une page HTML que seul
-        #    le plugin sait résoudre. On passe par search/downloadTorrent.
+        #    le plugin sait résoudre. On passe par search/downloadTorrent,
+        #    puis on applique catégorie/dossier (l'endpoint ne les accepte
+        #    pas) et on rend les valeurs réellement constatées.
         if result.source == "qbit_plugins" and result.engine:
-            self._client.download_torrent(url, result.engine)
-            return self._response(url)
+            torrent = self._client.download_torrent(
+                url,
+                result.engine,
+                savepath=self.savepath or None,
+                category=self.category or None,
+            )
+            return self._response(url, torrent)
 
         # 4) Tout le reste est refusé explicitement : jamais d'envoi silencieux
         #    d'une page HTML à torrents/add (qui échouerait côté qBittorrent).
@@ -58,12 +66,13 @@ class TorrentRouter:
             f"plugin qBittorrent connu (source={result.source}, url={url})"
         )
 
-    def _response(self, url: str) -> dict[str, str]:
+    def _response(self, url: str, torrent: Optional[dict[str, Any]] = None) -> dict[str, str]:
         return {
             "target": self.name,
-            "savepath": self.savepath,
-            "category": self.category,
+            "savepath": str(torrent.get("save_path") or "") if torrent else self.savepath,
+            "category": str(torrent.get("category") or "") if torrent else self.category,
             "url": url,
+            "hash": str(torrent.get("hash") or "") if torrent else "",
         }
 
 

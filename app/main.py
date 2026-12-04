@@ -229,6 +229,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if not (result.magnet or result.url):
             raise HTTPException(status_code=400, detail="résultat sans aimant ni URL de torrent")
 
+        # Clé d'anti-doublon : l'info-hash du résultat, sinon l'identifiant de
+        # résultat. Pour un résultat de plugin, le hash réel n'est connu
+        # qu'après l'ajout (voir plus bas).
         key = result.info_hash or result.result_id
         existing = history.has_duplicate(key)
         if existing is not None:
@@ -273,7 +276,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             status="added",
             result_id=result.result_id,
             title=row["title"],
-            info_hash=result.info_hash,
+            info_hash=result.info_hash or routed.get("hash") or None,
             target=row["target"],
             added_at=row["added_at"],
         )

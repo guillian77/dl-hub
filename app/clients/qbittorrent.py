@@ -143,6 +143,8 @@ class QbitClient:
         torrent_url: str,
         plugin_name: str,
         *,
+        savepath: Optional[str] = None,
+        category: Optional[str] = None,
         timeout: Optional[float] = None,
         poll_interval: Optional[float] = None,
     ) -> dict[str, Any]:
@@ -158,7 +160,12 @@ class QbitClient:
         nouveau torrent apparaisse. À défaut, on lève : un échec ne doit jamais
         être présenté comme un grab réussi.
 
-        Retourne l'entrée ``/torrents/info`` du torrent ajouté.
+        L'endpoint n'accepte ni catégorie ni dossier : ils sont appliqués
+        ensuite via ``setCategory``/``setLocation``, puis relus dans
+        ``/torrents/info`` avant de rendre la main.
+
+        Retourne l'entrée ``/torrents/info`` du torrent ajouté, catégorie et
+        ``save_path`` effectivement appliqués.
         """
         wait = self._add_timeout if timeout is None else timeout
         interval = self._poll_interval if poll_interval is None else poll_interval
@@ -174,7 +181,10 @@ class QbitClient:
             suffix = f": {detail}" if detail else ""
             raise QbitError(f"search/downloadTorrent: HTTP {response.status_code}{suffix}")
 
-        return self._wait_for_new_torrents(before, wait, interval)[0]
+        added = self._wait_for_new_torrents(before, wait, interval)
+        if category or savepath:
+            added = self._apply_plugin_options(added, savepath, category, wait, interval)
+        return added[0]
 
     def _wait_for_new_torrents(
         self, before: set[str], wait: float, interval: float
@@ -190,6 +200,85 @@ class QbitClient:
                     f"{wait:g} s (HTTP 200 mais /torrents/info inchangé)"
                 )
             time.sleep(interval)
+
+    def _apply_plugin_options(
+        self,
+        added: list[dict[str, Any]],
+        savepath: Optional[str],
+        category: Optional[str],
+        wait: float,
+        interval: float,
+    ) -> list[dict[str, Any]]:
+        hashes = "|".join(_hash_of(torrent) for torrent in added)
+        if category:
+            self.set_category(hashes, category)
+        if savepath:
+            self.set_location(hashes, savepath)
+        return self._verify_applied(hashes.split("|"), savepath, category, wait, interval)
+
+    def _verify_applied(
+        self,
+        hashes: list[str],
+        savepath: Optional[str],
+        category: Optional[str],
+        wait: float,
+        interval: float,
+    ) -> list[dict[str, Any]]:
+        """Relit ``/torrents/info`` jusqu'à voir catégorie et dossier appliqués."""
+        deadline = time.monotonic() + wait
+        while True:
+            by_hash = {_hash_of(t): t for t in self.torrents_info()}
+            selected = [by_hash[h] for h in hashes if h in by_hash]
+            if len(selected) == len(hashes) and all(
+                _matches(torrent, savepath, category) for torrent in selected
+            ):
+                return selected
+            if time.monotonic() >= deadline:
+                actual = [
+                    {
+                        "hash": _hash_of(t),
+                        "category": t.get("category"),
+                        "save_path": t.get("save_path"),
+                    }
+                    for t in selected
+                ]
+                raise QbitError(
+                    "grab plugin : catégorie/save_path non appliqués "
+                    f"(attendu category={category!r}, save_path={savepath!r} ; obtenu {actual})"
+                )
+            time.sleep(interval)
+
+    def set_category(self, hashes: str, category: str) -> None:
+        """Applique une catégorie, en la créant si elle n'existe pas (409)."""
+        data = {"hashes": hashes, "category": category}
+        response = self._request("POST", "/api/v2/torrents/setCategory", data=data)
+        if response.status_code == 409:
+            self.create_category(category)
+            response = self._request("POST", "/api/v2/torrents/setCategory", data=data)
+        if response.status_code != 200:
+            detail = response.text.strip()
+            suffix = f": {detail}" if detail else ""
+            raise QbitError(f"torrents/setCategory: HTTP {response.status_code}{suffix}")
+
+    def set_location(self, hashes: str, location: str) -> None:
+        response = self._request(
+            "POST", "/api/v2/torrents/setLocation", data={"hashes": hashes, "location": location}
+        )
+        if response.status_code != 200:
+            detail = response.text.strip()
+            suffix = f": {detail}" if detail else ""
+            raise QbitError(f"torrents/setLocation: HTTP {response.status_code}{suffix}")
+
+    def create_category(self, category: str, save_path: Optional[str] = None) -> None:
+        data = {"category": category}
+        if save_path:
+            data["savePath"] = save_path
+        response = self._request("POST", "/api/v2/torrents/createCategory", data=data)
+        # 409 : la catégorie a été créée entre-temps, rien à faire.
+        if response.status_code not in (200, 409):
+            detail = response.text.strip()
+            suffix = f": {detail}" if detail else ""
+            raise QbitError(f"torrents/createCategory: HTTP {response.status_code}{suffix}")
 
     def add_torrent(
         self,
@@ -217,3 +306,17 @@ class QbitClient:
 
 def _hash_of(torrent: dict[str, Any]) -> str:
     return str(torrent.get("hash") or "").lower()
+
+
+def _norm_path(path: Any) -> str:
+    """qBittorrent peut rendre un dossier avec ou sans barre finale."""
+    return str(path or "").rstrip("/")
+
+
+def _matches(torrent: dict[str, Any], savepath: Optional[str], category: Optional[str]) -> bool:
+    """Vrai si l'entrée ``/torrents/info`` reflète les options demandées."""
+    if category and str(torrent.get("category") or "") != category:
+        return False
+    if savepath and _norm_path(torrent.get("save_path")) != _norm_path(savepath):
+        return False
+    return True

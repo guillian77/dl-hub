@@ -126,11 +126,39 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
                     state["torrents"].append(
                         {
                             "hash": f"plugin-{plugin_name}",
-                            "savepath": "",
+                            "save_path": "",
                             "category": "",
                             "name": torrent_url,
                         }
                     )
+                return self._send(200, b"")
+            if path == "/api/v2/torrents/createCategory":
+                category = self._read_form().get("category", [""])[0]
+                if not category:
+                    return self._send(400, b"Missing required parameters: category")
+                if category in state["categories"]:
+                    return self._send(409, b"Unable to create category")
+                state["categories"][category] = {"name": category, "savePath": ""}
+                return self._send(200, b"")
+            if path in ("/api/v2/torrents/setCategory", "/api/v2/torrents/setLocation"):
+                form = self._read_form()
+                hashes = [h for h in form.get("hashes", [""])[0].split("|") if h]
+                if not hashes:
+                    return self._send(400, b"Missing required parameters: hashes")
+                if path.endswith("setCategory"):
+                    category = form.get("category", [""])[0]
+                    if category not in state["categories"]:
+                        # qBittorrent refuse une catégorie inexistante.
+                        return self._send(409, b"Incorrect category name")
+                    for torrent in state["torrents"]:
+                        if torrent["hash"] in hashes:
+                            torrent["category"] = category
+                    return self._send(200, b"")
+                if not state["ignore_set_location"]:
+                    location = form.get("location", [""])[0]
+                    for torrent in state["torrents"]:
+                        if torrent["hash"] in hashes:
+                            torrent["save_path"] = location
                 return self._send(200, b"")
             if path == "/api/v2/torrents/add":
                 form = self._read_form()
@@ -139,7 +167,7 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
                 state["torrents"].append(
                     {
                         "hash": torrent_hash,
-                        "savepath": form.get("savepath", [""])[0],
+                        "save_path": form.get("savepath", [""])[0],
                         "category": form.get("category", [""])[0],
                         "name": torrent_hash,
                     }
@@ -198,7 +226,9 @@ def qbit_server() -> Any:
         "results": QBIT_FIXTURE,
         "torrents": [],
         "plugin_downloads": [],
+        "categories": {},
         "ignore_download_torrent": False,
+        "ignore_set_location": False,
         "last_query": None,
     }
     with FakeUpstream(_make_qbit_handler(state)) as server:
@@ -335,6 +365,55 @@ def test_grab_plugin_fails_when_qbit_adds_nothing(
         assert history["count"] == 0
 
     assert qbit_server.state["torrents"] == []
+
+
+def test_grab_plugin_applies_category_and_savepath(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    """#14 : setCategory/setLocation appliqués et vérifiés après l'ajout."""
+    settings = make_settings(
+        tmp_path,
+        qbit_url=qbit_server.url,
+        qbit_user=QBIT_USER,
+        qbit_pass=QBIT_PASS,
+        prowlarr_url=prowlarr_server.url,
+        prowlarr_api_key=PROWLARR_KEY,
+        savepath="/downloads/verif-grab",
+        category="verif-grab",
+    )
+    with TestClient(create_app(settings)) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+        response = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert response.status_code == 200
+        assert response.json()["status"] == "added"
+
+    torrents = qbit_server.state["torrents"]
+    assert len(torrents) == 1
+    assert torrents[0]["category"] == "verif-grab"
+    assert torrents[0]["save_path"] == "/downloads/verif-grab"
+    # La catégorie manquante a été créée, pas silencieusement ignorée.
+    assert "verif-grab" in qbit_server.state["categories"]
+
+
+def test_client_download_torrent_raises_when_savepath_not_applied(
+    qbit_server: Any,
+) -> None:
+    """#14 : si setLocation ne prend pas effet, on lève au lieu de mentir."""
+    qbit_server.state["ignore_set_location"] = True
+    client = QbitClient(qbit_server.url, QBIT_USER, QBIT_PASS, timeout=2.0)
+    try:
+        with pytest.raises(QbitError, match="save_path"):
+            client.download_torrent(
+                "https://tracker.example/details/1",
+                "limetorrents",
+                savepath="/downloads/verif-grab",
+                category="verif-grab",
+                timeout=0.5,
+                poll_interval=0.1,
+            )
+    finally:
+        client.close()
 
 
 def test_router_refuses_url_neither_magnet_nor_torrent(qbit_server: Any) -> None:
@@ -679,7 +758,7 @@ def test_grab_adds_torrent_then_refuses_duplicate(tmp_path: Path, qbit_server: A
         assert len(torrents) == 1
         assert torrents[0]["hash"] == "d" * 40
         assert torrents[0]["category"] == "dl-hub"
-        assert torrents[0]["savepath"] == "/downloads/torrents"
+        assert torrents[0]["save_path"] == "/downloads/torrents"
 
         second = client.post("/grab", json={"result_id": chosen["result_id"]})
         assert second.status_code == 200
