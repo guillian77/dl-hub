@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Recherche — dl-hub{% endblock %}
+{% block content %}
+<h1>Recherche</h1>
+
+<form class="search" method="get" action="/ui/search" role="search">
+  <div class="field grow">
+    <label for="q">Recherche</label>
+    <input id="q" type="search" name="q" value="{{ query }}" placeholder="titre, release, mot-clé…" required autofocus>
+  </div>
+  <div class="field">
+    <label for="kind">Type</label>
+    <select id="kind" name="kind">
+      <option value="" {{ 'selected' if not filters.kind else '' }}>Tout</option>
+      <option value="torrent" {{ 'selected' if filters.kind == 'torrent' else '' }}>Torrent</option>
+      <option value="ddl" {{ 'selected' if filters.kind == 'ddl' else '' }}>DDL</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="min_seeders">Seeders min.</label>
+    <input id="min_seeders" type="number" name="min_seeders" min="0" step="1"
+           value="{{ filters.min_seeders if filters.min_seeders is not none else '' }}" style="width: 7.5em">
+  </div>
+  <div class="field">
+    <label for="lang">Langue</label>
+    <select id="lang" name="lang">
+      <option value="" {{ 'selected' if not filters.lang else '' }}>Tout</option>
+      <option value="fr" {{ 'selected' if filters.lang == 'fr' else '' }}>Français</option>
+      <option value="en" {{ 'selected' if filters.lang == 'en' else '' }}>Anglais</option>
+    </select>
+  </div>
+  <div class="field">
+    <label>&nbsp;</label>
+    <button type="submit">Chercher</button>
+  </div>
+</form>
+
+{% if error %}
+  <div class="flash error" role="alert">{{ error }}</div>
+{% endif %}
+
+{% if searched %}
+  <p class="summary">
+    {{ count }} résultat{{ 's' if count != 1 else '' }} pour « {{ query }} »
+    {% if filters.kind %}· type {{ filters.kind|kind_label }}{% endif %}
+    {% if filters.min_seeders is not none %}· {{ filters.min_seeders }} seeders minimum{% endif %}
+    {% if filters.lang %}· {{ filters.lang|language }}{% endif %}
+  </p>
+
+  {% if results %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Titre</th>
+            <th class="num">Seeders</th>
+            <th class="num">Taille</th>
+            <th>Source</th>
+            <th>Qualité</th>
+            <th>Langue</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in results %}
+          <tr>
+            <td class="title-cell">
+              <div class="title">{{ r.title }}</div>
+              <div class="meta">
+                <span class="tag">{{ r.kind_h }}</span>
+                {% if r.leechers is not none %}<span class="tag">{{ r.leechers }} leechers</span>{% endif %}
+              </div>
+            </td>
+            <td class="num" data-label="Seeders">{{ r.seeders_h }}</td>
+            <td class="num" data-label="Taille">{{ r.size_h }}</td>
+            <td data-label="Source">{{ r.source }}</td>
+            <td data-label="Qualité">{{ r.quality|dash }}</td>
+            <td data-label="Langue">{{ r.language_h }}</td>
+            <td class="grab-cell" data-label="Action">
+              {% if r.grabable %}
+                <form class="grab-form" method="post" action="/ui/grab">
+                  <input type="hidden" name="result_id" value="{{ r.result_id }}">
+                  <button type="submit">Prendre</button>
+                </form>
+              {% else %}
+                <button type="button" disabled title="{{ r.grab_problem }}">Prendre</button>
+                <span class="reason">{{ r.grab_problem }}</span>
+              {% endif %}
+              <span class="grab-status" data-status-for="{{ r.result_id }}" aria-live="polite"></span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="table-wrap"><p class="empty">Aucun résultat. Essayez un autre titre ou assouplissez les filtres.</p></div>
+  {% endif %}
+{% endif %}
+
+{% if sources %}
+  <h2>État des sources pendant la recherche</h2>
+  <p class="small muted">
+    {% for s in sources %}
+      {{ s.name }} : {{ s.status|status_label }}{% if not loop.last %} · {% endif %}
+    {% endfor %}
+    — <a href="/ui/sources">détail</a>
+  </p>
+{% endif %}
+{% endblock %}

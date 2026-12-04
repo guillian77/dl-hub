@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Sources — dl-hub{% endblock %}
+{% block content %}
+<h1>État des sources</h1>
+<p class="muted small">Dernier verdict connu : recherche réelle ou sonde de vivacité. Une source non configurée reste désactivée.</p>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Source</th>
+        <th>Type</th>
+        <th>Configurée</th>
+        <th>Statut</th>
+        <th>Dernière vérification</th>
+        <th class="num">Latence</th>
+        <th class="num">Résultats</th>
+        <th>Dernière erreur</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in sources %}
+      <tr>
+        <td class="title-cell"><div class="title">{{ s.name }}</div></td>
+        <td data-label="Type">{{ s.kind|kind_label }}</td>
+        <td data-label="Configurée">{{ 'Oui' if s.configured else 'Non' }}</td>
+        <td data-label="Statut">
+          <span class="status-pill {{ s.status|tone }}">{{ s.status|status_label }}</span>
+        </td>
+        <td data-label="Dernière vérification">{{ s.last_checked|human_time }}</td>
+        <td class="num" data-label="Latence">{{ (s.last_latency_ms ~ ' ms') if s.last_latency_ms is not none else '—' }}</td>
+        <td class="num" data-label="Résultats">{{ s.last_result_count }}</td>
+        <td data-label="Dernière erreur" class="small">{{ s.last_error|dash }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Envoi — dl-hub{% endblock %}
+{% block content %}
+<h1>Résultat de l'envoi</h1>
+{% if grab.title %}<p class="title">{{ grab.title }}</p>{% endif %}
+<p>{% include "_grab_status.html" %}</p>
+<p class="small"><a href="/ui">← Retour à la recherche</a>
+  · <a href="/ui/history">Voir l'historique</a></p>
+{% endblock %}

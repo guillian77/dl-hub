@@ -1,0 +1,15 @@
+{% if grab.status in ('added', 'completed') %}
+<span class="status-pill ok">Ajouté</span>
+{% elif grab.status == 'duplicate' %}
+<span class="status-pill warn">Déjà présent</span>
+{% else %}
+<span class="status-pill bad">Erreur</span>
+{% endif %}
+{% if grab.message and grab.status != 'error' %}
+<span class="grab-detail">{{ grab.message }}</span>
+{% endif %}
+{% if grab.status == 'error' %}
+<span class="grab-detail">{{ grab.message or 'envoi impossible' }}</span>
+{% elif grab.target %}
+<span class="grab-detail">{{ grab.target }}</span>
+{% endif %}
