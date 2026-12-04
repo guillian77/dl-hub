@@ -240,11 +240,9 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 
 Procédure complète : [`docs/INSTALL.md`](docs/INSTALL.md). Résumé Unraid :
 
-0. authentifier le registre : le dépôt et le paquet GHCR sont **privés**, donc
-   un jeton GitHub `read:packages` est obligatoire avant tout `pull` :
-   `echo "$PAT" | docker login ghcr.io -u guillian77 --password-stdin`
-   (voir [`docs/INSTALL.md`](docs/INSTALL.md#31-authentification-du-registre-obligatoire)) ;
-1. récupérer l'image (`ghcr.io/guillian77/dl-hub:latest`) ou la construire :
+1. récupérer l'image : le dépôt et le paquet GHCR sont **publics**, donc
+   `docker pull ghcr.io/guillian77/dl-hub:latest` fonctionne sans identifiants ;
+   ou la construire :
    `docker build -t ghcr.io/guillian77/dl-hub:latest .` ;
 2. installer le template :
    `wget -O /boot/config/plugins/dockerMan/templates-user/dl-hub.xml https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.xml`

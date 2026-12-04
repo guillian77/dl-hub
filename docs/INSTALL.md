@@ -14,9 +14,8 @@ JDownloader (`/watch`).
   avec le conteneur (voir §4).
 - L'image `ghcr.io/guillian77/dl-hub:latest` construite et publiée, ou une
   image construite localement (`docker build -t dl-hub:test .`).
-- **Accès au paquet GHCR** : le dépôt est privé, donc l'image l'est aussi. Il
-  faut un jeton GitHub avec la portée `read:packages` et authentifier le
-  registre avant tout `pull` (voir §3.1).
+- **Accès au paquet GHCR** : le paquet `ghcr.io/guillian77/dl-hub` est public,
+  le `pull` ne demande donc aucun identifiant (voir §3.1).
 
 ## 2. Construire l'image (facultatif si elle est déjà publiée)
 
@@ -34,31 +33,18 @@ démarrage sur `PUID`/`PGID`, et ne contient aucun identifiant.
 
 ## 3. Déployer avec le template Unraid
 
-### 3.1 Authentification du registre (obligatoire)
+### 3.1 Récupérer l'image (registre public)
 
-Le dépôt `guillian77/dl-hub` est privé et le paquet
-`ghcr.io/guillian77/dl-hub` l'est donc aussi : il n'est **pas** public et ne
-doit pas le devenir (l'image contient le code). Un `pull` sans authentification
-échoue en `unauthorized` / `denied`, y compris au premier « Add Container ».
+Le dépôt `guillian77/dl-hub` et son paquet `ghcr.io/guillian77/dl-hub` sont
+**publics** : l'image se télécharge sans identifiants, aucun jeton n'est
+nécessaire.
 
-1. Créer un jeton GitHub (Settings → Developer settings → Personal access
-   tokens) avec la seule portée `read:packages`.
-2. Sur l'hôte Unraid, dans le terminal web (Tools → Terminal) :
+```bash
+docker pull ghcr.io/guillian77/dl-hub:latest
+```
 
-   ```bash
-   echo "$PAT" | docker login ghcr.io -u guillian77 --password-stdin
-   ```
-
-   `Login Succeeded` doit s'afficher. Le template Unraid ne transporte aucun
-   secret de registre : l'authentification se fait sur l'hôte, une fois.
-
-3. Ce jeton est aussi nécessaire pour les mises à jour (`Force Update` et
-   `docker pull`, voir §8).
-
-Sur Unraid, `/root/.docker/config.json` vit dans la RAM : l'authentification
-est perdue au redémarrage de la clé USB. Pour la rendre permanente, ajouter la
-ligne `docker login` (ou la restauration du fichier) dans
-`/boot/config/go`, avec le jeton stocké sur la clé et non dans le template.
+Le template Unraid ne transporte aucun secret de registre, et rien n'est à
+configurer dans `/boot/config/go` pour les mises à jour.
 
 ### 3.2 Installation par le template
 
@@ -206,9 +192,7 @@ Le nombre d'entrées doit être identique à celui d'avant la sauvegarde.
 
 ## 8. Mise à jour de l'image
 
-L'image est privée : le `pull` exige la même authentification qu'au §3.1. Si
-`/root/.docker/config.json` a été perdu (redémarrage Unraid), refaire le
-`docker login ghcr.io` avant la mise à jour.
+Le registre est public : la mise à jour ne demande aucun identifiant.
 
 ```bash
 # Unraid : Docker → dl-hub → Force Update, ou
@@ -224,7 +208,7 @@ conteneur : un remplacement d'image ne les perd pas.
 - **Image non construite ni testée dans l'environnement de développement de ce
   lot** : il n'y avait pas de démon Docker. Le Dockerfile, le template, le
   compose et le comportement de `/readyz` sont validés par les tests
-  (`tests/test_lot4_config.py`, `tests/test_lot4_health.py`) et l'application a
+  (`tests/test_lot4_config.py`, `tests/test_lot4_readyz.py`) et l'application a
   été lancée en local avec exactement les variables du template, mais
   `docker build`, le HEALTHCHECK exécuté par Docker et l'UID réel du PID 1
   restent à vérifier au premier déploiement.
