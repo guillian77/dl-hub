@@ -1,10 +1,12 @@
-"""Routeur torrent : envoi d'un résultat vers qBittorrent."""
+"""Routeurs : torrent vers qBittorrent, DDL vers JDownloader."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any, Optional
 
+from app.clients.jdownloader import JDownloaderClient, JDownloaderNotConsumed
 from app.clients.qbittorrent import QbitClient
 from app.models import Result
 
@@ -79,3 +81,58 @@ class TorrentRouter:
 def _is_torrent_file(url: str) -> bool:
     """Vrai si l'URL pointe vers un fichier .torrent (query string ignorée)."""
     return urlparse(url).path.lower().endswith(".torrent")
+
+
+class DdlRouter:
+    """Envoi d'un lien DDL dans JDownloader via le dossier surveillé."""
+
+    name = "jdownloader"
+
+    def __init__(
+        self,
+        client: JDownloaderClient,
+        *,
+        consume_timeout: Optional[float] = None,
+    ) -> None:
+        self._client = client
+        self.consume_timeout = client.consume_timeout if consume_timeout is None else consume_timeout
+
+    @property
+    def configured(self) -> bool:
+        return self._client.configured
+
+    def grab(
+        self,
+        url: str,
+        *,
+        package_name: str = "",
+        comment: str = "dl-hub",
+        consume_timeout: Optional[float] = None,
+    ) -> dict[str, Any]:
+        torrent_path = self._client.enqueue(url, package_name=package_name, comment=comment)
+        timeout = self.consume_timeout if consume_timeout is None else consume_timeout
+        consumed = self._client.wait_consumed(torrent_path, timeout=timeout)
+        if not consumed:
+            raise JDownloaderNotConsumed(
+                f"{torrent_path.name} toujours présent après {timeout:g} s : "
+                "JDownloader ne l'a pas consommé (dossier non surveillé ?)"
+            )
+        return {
+            "target": self.name,
+            "path": str(torrent_path),
+            "packageName": package_name,
+            "url": url,
+        }
+
+    def grab_result(self, result: Result, *, consume_timeout: Optional[float] = None) -> dict[str, Any]:
+        if result.kind != "ddl":
+            raise RouteError(f"kind non ddl: {result.kind}")
+        if not result.url:
+            raise RouteError("résultat DDL sans URL")
+        return self.grab(
+            result.url,
+            package_name=result.title,
+            comment=f"dl-hub {result.result_id}",
+            consume_timeout=consume_timeout,
+        )
+
