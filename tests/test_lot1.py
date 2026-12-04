@@ -32,7 +32,7 @@ from fastapi.testclient import TestClient
 # Évite qu'un import de app.main ne crée la base par défaut dans le dépôt.
 os.environ.setdefault("DLHUB_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="dlhub-import-"), "import.db"))
 
-from app.clients.qbittorrent import QbitClient  # noqa: E402
+from app.clients.qbittorrent import QbitClient, QbitError  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.main import create_app, _dedupe  # noqa: E402
 from app.models import Result  # noqa: E402
@@ -120,14 +120,17 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
                 state["plugin_downloads"].append(
                     {"torrentUrl": torrent_url, "pluginName": plugin_name}
                 )
-                state["torrents"].append(
-                    {
-                        "hash": f"plugin-{plugin_name}",
-                        "savepath": "",
-                        "category": "",
-                        "name": torrent_url,
-                    }
-                )
+                # qBittorrent répond 200 même quand le plugin n'ajoute rien
+                # (URL morte, plugin en échec...) : c'est le cas piégé.
+                if not state["ignore_download_torrent"]:
+                    state["torrents"].append(
+                        {
+                            "hash": f"plugin-{plugin_name}",
+                            "savepath": "",
+                            "category": "",
+                            "name": torrent_url,
+                        }
+                    )
                 return self._send(200, b"")
             if path == "/api/v2/torrents/add":
                 form = self._read_form()
@@ -195,6 +198,7 @@ def qbit_server() -> Any:
         "results": QBIT_FIXTURE,
         "torrents": [],
         "plugin_downloads": [],
+        "ignore_download_torrent": False,
         "last_query": None,
     }
     with FakeUpstream(_make_qbit_handler(state)) as server:
@@ -223,6 +227,7 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "category": "dl-hub",
         "http_timeout": 5.0,
         "search_timeout": 10.0,
+        "grab_timeout": 0.5,
     }
     values.update(overrides)
     return Settings(**values)
@@ -302,6 +307,34 @@ def test_grab_qbit_plugin_uses_download_torrent(
     ]
     # Un seul torrent ajouté, par le chemin natif du plugin, pas par torrents/add.
     assert [t["hash"] for t in qbit_server.state["torrents"]] == ["plugin-limetorrents"]
+
+
+def test_grab_plugin_fails_when_qbit_adds_nothing(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    """#13 : downloadTorrent répond 200 sans rien ajouter → le grab échoue.
+
+    Un échec ne doit ni écrire d'historique ni armer l'anti-doublon : une
+    nouvelle tentative doit pouvoir aboutir, pas renvoyer « duplicate ».
+    """
+    qbit_server.state["ignore_download_torrent"] = True
+    with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+
+        first = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert first.status_code == 502
+        assert "aucun torrent" in first.json()["detail"].lower()
+
+        # L'anti-doublon ne doit pas être armé : deuxième essai = même erreur.
+        second = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert second.status_code == 502
+        assert second.json()["detail"] == first.json()["detail"]
+
+        history = client.get("/history?limit=30").json()
+        assert history["count"] == 0
+
+    assert qbit_server.state["torrents"] == []
 
 
 def test_router_refuses_url_neither_magnet_nor_torrent(qbit_server: Any) -> None:

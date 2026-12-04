@@ -123,6 +123,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             settings.qbit_user,
             settings.qbit_pass,
             timeout=settings.http_timeout,
+            add_timeout=settings.grab_timeout,
         )
 
     prowlarr_client: Optional[ProwlarrClient] = None

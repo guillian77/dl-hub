@@ -31,10 +31,14 @@ class QbitClient:
         password: str,
         timeout: float = 10.0,
         transport: Optional[httpx.BaseTransport] = None,
+        add_timeout: float = 15.0,
+        poll_interval: float = 0.25,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._username = username
         self._password = password
+        self._add_timeout = add_timeout
+        self._poll_interval = poll_interval
         self._client = httpx.Client(
             base_url=self.base_url,
             timeout=timeout,
@@ -134,14 +138,32 @@ class QbitClient:
             time.sleep(poll_interval)
 
     # -- torrents ----------------------------------------------------------
-    def download_torrent(self, torrent_url: str, plugin_name: str) -> None:
+    def download_torrent(
+        self,
+        torrent_url: str,
+        plugin_name: str,
+        *,
+        timeout: Optional[float] = None,
+        poll_interval: Optional[float] = None,
+    ) -> dict[str, Any]:
         """Télécharge un résultat de plugin via l'endpoint natif de recherche.
 
         Sur WebAPI 2.16.2, ``fileUrl`` d'un résultat de plugin est une page
         HTML : ``torrents/add`` échouerait. ``search/downloadTorrent`` laisse
         le plugin résoudre lui-même le lien direct (paramètres ``torrentUrl``
         et ``pluginName`` ; ``url``/``plugin`` renvoient 400).
+
+        Cet endpoint répond 200 même quand le plugin n'ajoute rien : on relève
+        donc les hashes avant l'appel, puis on attend (durée bornée) qu'un
+        nouveau torrent apparaisse. À défaut, on lève : un échec ne doit jamais
+        être présenté comme un grab réussi.
+
+        Retourne l'entrée ``/torrents/info`` du torrent ajouté.
         """
+        wait = self._add_timeout if timeout is None else timeout
+        interval = self._poll_interval if poll_interval is None else poll_interval
+        before = {_hash_of(torrent) for torrent in self.torrents_info()}
+
         response = self._request(
             "POST",
             "/api/v2/search/downloadTorrent",
@@ -151,6 +173,23 @@ class QbitClient:
             detail = response.text.strip()
             suffix = f": {detail}" if detail else ""
             raise QbitError(f"search/downloadTorrent: HTTP {response.status_code}{suffix}")
+
+        return self._wait_for_new_torrents(before, wait, interval)[0]
+
+    def _wait_for_new_torrents(
+        self, before: set[str], wait: float, interval: float
+    ) -> list[dict[str, Any]]:
+        deadline = time.monotonic() + wait
+        while True:
+            added = [t for t in self.torrents_info() if _hash_of(t) not in before and _hash_of(t)]
+            if added:
+                return added
+            if time.monotonic() >= deadline:
+                raise QbitError(
+                    "search/downloadTorrent: aucun torrent ajouté après "
+                    f"{wait:g} s (HTTP 200 mais /torrents/info inchangé)"
+                )
+            time.sleep(interval)
 
     def add_torrent(
         self,
@@ -174,3 +213,7 @@ class QbitClient:
         if response.status_code != 200:
             raise QbitError(f"torrents/info: HTTP {response.status_code}")
         return list(response.json() or [])
+
+
+def _hash_of(torrent: dict[str, Any]) -> str:
+    return str(torrent.get("hash") or "").lower()

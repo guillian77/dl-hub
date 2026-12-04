@@ -32,6 +32,7 @@ class Settings:
     category: str
     http_timeout: float = 10.0
     search_timeout: float = 20.0
+    grab_timeout: float = 15.0
     host: str = "0.0.0.0"
 
     @classmethod
@@ -50,6 +51,8 @@ class Settings:
             port=int(_env("PORT", default="8089")),
             savepath=_env("QBIT_SAVEPATH", default=""),
             category=_env("QBIT_CATEGORY", default="dl-hub"),
+            # Attente bornée de l'apparition du torrent après un grab plugin.
+            grab_timeout=float(_env("QBIT_GRAB_TIMEOUT", default="15")),
             host=_env("HOST", default="0.0.0.0"),
         )
 
