@@ -97,6 +97,7 @@ class Result(BaseModel):
     magnet: Optional[str] = None
     info_hash: Optional[str] = None
     published_at: Optional[str] = None
+    engine: Optional[str] = None
 
     def model_post_init(self, __context) -> None:  # type: ignore[override]
         if not self.info_hash:

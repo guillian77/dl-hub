@@ -57,6 +57,12 @@ class QbitClient:
             "/api/v2/auth/login",
             data={"username": self._username, "password": self._password},
         )
+        # qBittorrent 5.x répond 204 sans corps quand l'authentification est
+        # contournée pour ce sous-réseau (liste blanche d'IP) : la session est
+        # déjà valide, rien à renouveler.
+        if response.status_code == 204:
+            self._logged_in = True
+            return
         if response.status_code != 200:
             raise QbitAuthError(f"login qBittorrent: HTTP {response.status_code}")
         # qBittorrent répond « Fails. » avec un code 200 en cas de refus.
@@ -128,6 +134,24 @@ class QbitClient:
             time.sleep(poll_interval)
 
     # -- torrents ----------------------------------------------------------
+    def download_torrent(self, torrent_url: str, plugin_name: str) -> None:
+        """Télécharge un résultat de plugin via l'endpoint natif de recherche.
+
+        Sur WebAPI 2.16.2, ``fileUrl`` d'un résultat de plugin est une page
+        HTML : ``torrents/add`` échouerait. ``search/downloadTorrent`` laisse
+        le plugin résoudre lui-même le lien direct (paramètres ``torrentUrl``
+        et ``pluginName`` ; ``url``/``plugin`` renvoient 400).
+        """
+        response = self._request(
+            "POST",
+            "/api/v2/search/downloadTorrent",
+            data={"torrentUrl": torrent_url, "pluginName": plugin_name},
+        )
+        if response.status_code != 200:
+            detail = response.text.strip()
+            suffix = f": {detail}" if detail else ""
+            raise QbitError(f"search/downloadTorrent: HTTP {response.status_code}{suffix}")
+
     def add_torrent(
         self,
         urls: str,

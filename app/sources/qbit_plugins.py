@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 from app.clients.qbittorrent import QbitClient
@@ -45,37 +46,51 @@ class QbitPluginsSource(BaseSource):
 
     @staticmethod
     def _to_result(item: dict[str, Any]) -> Result | None:
-        title = (item.get("fileName") or item.get("file_name") or "").strip()
+        """Mappe un résultat brut de ``/api/v2/search/results``.
+
+        Champs réels de l'API qBittorrent : ``fileName``, ``fileSize``,
+        ``nbSeeders``, ``nbLeechers``, ``descrLink``, ``pubDate`` (epoch
+        secondes) et ``engineName`` (nom du plugin, conservé comme provenance).
+        """
+        title = (item.get("fileName") or "").strip()
         if not title:
             return None
         file_url = (item.get("fileUrl") or "").strip()
+        descr_link = (item.get("descrLink") or "").strip()
         site_url = (item.get("siteUrl") or "").strip()
         magnet = file_url if file_url.startswith("magnet:") else None
-        url = file_url or site_url
+        # descrLink est la page du résultat, celle que le plugin sait résoudre.
+        url = descr_link or file_url or site_url
         if not url:
             return None
-        size = item.get("size")
-        seeds = item.get("seeds", item.get("seeders"))
-        leechs = item.get("leechs", item.get("leechers"))
-        published = item.get("pubDate") or item.get("published_at")
-        try:
-            size = int(size) if size is not None else None
-        except (TypeError, ValueError):
-            size = None
+        published = _epoch_to_iso(item.get("pubDate"))
         return Result(
             title=title,
             source=QbitPluginsSource.name,
             kind="torrent",
-            size=size,
-            seeders=_to_int(seeds),
-            leechers=_to_int(leechs),
+            size=_to_int(item.get("fileSize")),
+            seeders=_to_int(item.get("nbSeeders")),
+            leechers=_to_int(item.get("nbLeechers")),
             quality=_quality(title),
             language=detect_language(title),
             url=url,
             magnet=magnet,
             info_hash=info_hash_from_magnet(magnet),
-            published_at=str(published) if published else None,
+            published_at=published,
+            engine=(item.get("engineName") or "").strip() or None,
         )
+
+
+def _epoch_to_iso(value: Any) -> str | None:
+    """Convertit un horodatage epoch en secondes en ISO 8601 UTC."""
+    if value is None:
+        return None
+    try:
+        timestamp = float(value)
+    except (TypeError, ValueError):
+        text = str(value).strip()
+        return text or None
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
 
 
 def _to_int(value: Any) -> int | None:

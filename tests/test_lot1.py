@@ -36,6 +36,8 @@ from app.clients.qbittorrent import QbitClient  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.main import create_app, _dedupe  # noqa: E402
 from app.models import Result  # noqa: E402
+from app.router import RouteError, TorrentRouter  # noqa: E402
+from app.sources.qbit_plugins import QbitPluginsSource  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 QBIT_FIXTURE = json.loads((FIXTURES / "qbit_search_results.json").read_text(encoding="utf-8"))
@@ -109,6 +111,24 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
             if path == "/api/v2/search/start":
                 state["last_query"] = self._read_form().get("pattern", [""])[0]
                 return self._send(200, json.dumps({"id": 1}).encode(), "application/json")
+            if path == "/api/v2/search/downloadTorrent":
+                form = self._read_form()
+                torrent_url = form.get("torrentUrl", [""])[0]
+                plugin_name = form.get("pluginName", [""])[0]
+                if not torrent_url or not plugin_name:
+                    return self._send(400, b"Missing required parameters: torrentUrl, pluginName")
+                state["plugin_downloads"].append(
+                    {"torrentUrl": torrent_url, "pluginName": plugin_name}
+                )
+                state["torrents"].append(
+                    {
+                        "hash": f"plugin-{plugin_name}",
+                        "savepath": "",
+                        "category": "",
+                        "name": torrent_url,
+                    }
+                )
+                return self._send(200, b"")
             if path == "/api/v2/torrents/add":
                 form = self._read_form()
                 url = form.get("urls", [""])[0]
@@ -174,6 +194,7 @@ def qbit_server() -> Any:
         "logins": 0,
         "results": QBIT_FIXTURE,
         "torrents": [],
+        "plugin_downloads": [],
         "last_query": None,
     }
     with FakeUpstream(_make_qbit_handler(state)) as server:
@@ -222,6 +243,115 @@ def full_settings(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> Set
     )
 
 
+# -- issue #10 : mapping des champs réels de l'API qBittorrent -------------
+
+
+def test_qbit_plugin_maps_real_api_fields() -> None:
+    """La charge réelle de /api/v2/search/results est mappée champ par champ."""
+    item = QBIT_FIXTURE[0]
+    result = QbitPluginsSource._to_result(item)
+    assert result is not None
+    assert result.title == "Ubuntu 12 10 Server 64 Bit"
+    assert result.source == "qbit_plugins"
+    assert result.engine == "limetorrents"
+    assert result.seeders == 1413
+    assert result.leechers == 34
+    assert result.size == 26549944
+    assert result.url == item["descrLink"]
+    assert result.magnet is None
+    assert result.published_at == "2025-12-04T00:13:47+00:00"
+
+
+def test_qbit_plugin_does_not_read_invented_aliases() -> None:
+    """Les anciens noms inventés (seeds/leechs/size) ne sont plus lus."""
+    result = QbitPluginsSource._to_result(
+        {"fileName": "X", "fileUrl": "https://example/x", "seeds": 9, "leechs": 2, "size": 5}
+    )
+    assert result is not None
+    assert result.seeders is None
+    assert result.leechers is None
+    assert result.size is None
+
+
+# -- grab des résultats de plugins : downloadTorrent -----------------------
+
+
+def test_client_download_torrent_uses_native_endpoint(qbit_server: Any) -> None:
+    client = QbitClient(qbit_server.url, QBIT_USER, QBIT_PASS, timeout=2.0)
+    try:
+        client.download_torrent("https://tracker.example/details/1", "limetorrents")
+    finally:
+        client.close()
+    assert qbit_server.state["plugin_downloads"] == [
+        {"torrentUrl": "https://tracker.example/details/1", "pluginName": "limetorrents"}
+    ]
+
+
+def test_grab_qbit_plugin_uses_download_torrent(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+        response = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert response.status_code == 200
+        assert response.json()["status"] == "added"
+
+    assert qbit_server.state["plugin_downloads"] == [
+        {"torrentUrl": chosen["url"], "pluginName": "limetorrents"}
+    ]
+    # Un seul torrent ajouté, par le chemin natif du plugin, pas par torrents/add.
+    assert [t["hash"] for t in qbit_server.state["torrents"]] == ["plugin-limetorrents"]
+
+
+def test_router_refuses_url_neither_magnet_nor_torrent(qbit_server: Any) -> None:
+    client = QbitClient(qbit_server.url, QBIT_USER, QBIT_PASS, timeout=2.0)
+    router = TorrentRouter(client)
+    try:
+        with pytest.raises(RouteError, match="magnet"):
+            router.grab(
+                Result(title="Page HTML", source="prowlarr", url="https://example/details/1")
+            )
+        with pytest.raises(RouteError, match="plugin"):
+            router.grab(
+                Result(
+                    title="Plugin sans moteur",
+                    source="qbit_plugins",
+                    url="https://example/details/2.html",
+                )
+            )
+    finally:
+        client.close()
+    assert qbit_server.state["torrents"] == []
+
+
+def test_router_magnet_and_torrent_still_go_through_torrents_add(qbit_server: Any) -> None:
+    client = QbitClient(qbit_server.url, QBIT_USER, QBIT_PASS, timeout=2.0)
+    router = TorrentRouter(client)
+    try:
+        router.grab(
+            Result(
+                title="Andor S01E01",
+                source="prowlarr",
+                magnet=f"magnet:?xt=urn:btih:{'a' * 40}",
+                url=f"magnet:?xt=urn:btih:{'a' * 40}",
+            )
+        )
+        router.grab(
+            Result(
+                title="Andor S01E02",
+                source="prowlarr",
+                url="https://indexer.example/andor.torrent",
+            )
+        )
+    finally:
+        client.close()
+    hashes = [t["hash"] for t in qbit_server.state["torrents"]]
+    assert hashes[0] == "a" * 40
+    assert hashes[1] == "https://indexer.example/andor.torrent"
+    assert qbit_server.state["plugin_downloads"] == []
+
+
 def test_search_returns_results_from_both_sources(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
     with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
         response = client.post("/search", json={"query": "andor"})
@@ -247,19 +377,36 @@ def test_search_returns_results_from_both_sources(tmp_path: Path, qbit_server: A
         assert prowlarr_server.state["last_query"] == "andor"
 
 
-def test_dedupe_same_title_across_sources(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
+def test_dedupe_meme_titre_hash_distincts_reste_deux() -> None:
     """Deux torrents distincts (info-hash différents) ne sont jamais fusionnés.
 
-    La fusion sur le titre seul faisait disparaître le torrent qBittorrent
-    (hash aaaa…, 500 seeders) au profit du résultat Prowlarr (hash dddd…, 800).
+    La fusion sur le titre seul faisait disparaître un torrent au profit d'un
+    autre : ici les deux info-hash sont renseignés et doivent rester séparés.
     """
-    with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
-        payload = client.post("/search", json={"query": "andor"}).json()
     title = "Andor S01E01 1080p FRENCH WEB-DL"
-    matches = [r for r in payload["results"] if r["title"] == title]
-    assert len(matches) == 2
-    assert {r["info_hash"] for r in matches} == {"a" * 40, "d" * 40}
-    assert len({r["result_id"] for r in matches}) == 2
+    payload = _dedupe(
+        [
+            Result(
+                title=title,
+                source="qbit_plugins",
+                info_hash="a" * 40,
+                magnet=f"magnet:?xt=urn:btih:{'a' * 40}",
+                seeders=500,
+                url="https://tracker.example/andor-s01e01",
+            ),
+            Result(
+                title=title,
+                source="prowlarr",
+                info_hash="d" * 40,
+                magnet=f"magnet:?xt=urn:btih:{'d' * 40}",
+                seeders=800,
+                url="https://indexer.example/andor-s01e01",
+            ),
+        ]
+    )
+    assert len(payload) == 2
+    assert {r.info_hash for r in payload} == {"a" * 40, "d" * 40}
+    assert len({r.result_id for r in payload}) == 2
 
 
 def test_dedupe_cle_info_hash_puis_url_jamais_titre_seul() -> None:
@@ -361,10 +508,8 @@ def test_search_sort_by_relevance_then_seeders(tmp_path: Path, qbit_server: Any,
     # Pertinence décroissante (« andor » présent), puis seeders décroissants.
     assert [(r["title"], r["seeders"]) for r in results] == [
         ("Andor S01E01 1080p FRENCH WEB-DL", 800),
-        ("Andor S01E01 1080p FRENCH WEB-DL", 500),
         ("Andor S01E03 2160p MULTI FRENCH", 50),
-        ("Andor S01E02 720p VOSTFR HDTV", 30),
-        ("The Bear S02 1080p ENGLISH WEB-DL", 120),
+        ("Ubuntu 12 10 Server 64 Bit", 1413),
         ("Random English Movie 1080p ENGLISH", 5),
     ]
 
@@ -441,7 +586,7 @@ def test_filters_reduce_results(tmp_path: Path, qbit_server: Any, prowlarr_serve
         english = client.post("/search", json={"query": "andor", "lang": "en"}).json()["results"]
         ddl = client.post("/search", json={"query": "andor", "kind": "ddl"}).json()["results"]
 
-    assert len(unfiltered) == 6
+    assert len(unfiltered) == 4
     assert len(by_seeders) < len(unfiltered)
     assert all(r["seeders"] >= 100 for r in by_seeders)
     assert len(by_size) < len(unfiltered)
@@ -525,14 +670,14 @@ def test_grab_adds_torrent_then_refuses_duplicate(tmp_path: Path, qbit_server: A
 def test_history_most_recent_first(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
     with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
         results = client.post("/search", json={"query": "andor"}).json()["results"]
-        first = next(r for r in results if r["info_hash"] == "b" * 40)
-        second = next(r for r in results if r["info_hash"] == "c" * 40)
+        first = next(r for r in results if r["info_hash"] == "c" * 40)
+        second = next(r for r in results if r["info_hash"] == "f" * 40)
         assert client.post("/grab", json={"result_id": first["result_id"]}).json()["status"] == "added"
         assert client.post("/grab", json={"result_id": second["result_id"]}).json()["status"] == "added"
         history = client.get("/history?limit=30").json()
         assert history["count"] == 2
-        assert history["downloads"][0]["hash"] == "c" * 40
-        assert history["downloads"][1]["hash"] == "b" * 40
+        assert history["downloads"][0]["hash"] == "f" * 40
+        assert history["downloads"][1]["hash"] == "c" * 40
         limited = client.get("/history?limit=1").json()
         assert limited["count"] == 1
 
