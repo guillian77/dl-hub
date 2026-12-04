@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>dl-hub</Name>
+  <Repository>ghcr.io/guillian77/dl-hub:latest</Repository>
+  <Registry>https://github.com/guillian77/dl-hub/pkgs/container/dl-hub</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/guillian77/dl-hub/issues</Support>
+  <Project>https://github.com/guillian77/dl-hub</Project>
+  <Overview>Recherche unifiée torrent (plugins qBittorrent, Prowlarr) et DDL, puis routage automatique vers qBittorrent ou le dossier surveillé de JDownloader. Historique SQLite anti-doublon et maintenance des sources. API HTTP sur le port 8089, état exposé sur /health.</Overview>
+  <Category>Downloaders: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8089]/health</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled>0</DateInstalled>
+  <DonateText/>
+  <DonateLink/>
+
+  <Config Name="Port WebUI" Target="8089" Default="8089" Mode="tcp" Description="Port HTTP de l'API dl-hub (healthcheck et API)." Type="Port" Display="always" Required="true" Mask="false">8089</Config>
+
+  <Config Name="Appdata (base SQLite)" Target="/data" Default="/mnt/user/appdata/dl-hub" Mode="rw" Description="Dossier persistant : contient dlhub.db (historique anti-doublon). Sauvegarder ce dossier." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dl-hub</Config>
+  <Config Name="Dossier de veille JDownloader" Target="/watch" Default="/mnt/user/appdata/jdownloader/watch" Mode="rw" Description="Doit être le dossier FolderWatch configuré dans JDownloader (lecture-écriture). dl-hub y dépose les fichiers .crawljob." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/jdownloader/watch</Config>
+
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="UID propriétaire des fichiers écrits (Unraid : 99 = nobody)." Type="Variable" Display="always" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="GID propriétaire des fichiers écrits (Unraid : 100 = users)." Type="Variable" Display="always" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="Masque de création des fichiers (022 = lisible par JDownloader)." Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+
+  <Config Name="Port d'écoute" Target="PORT" Default="8089" Mode="" Description="Port interne d'uvicorn. Doit rester aligné sur le port publié." Type="Variable" Display="advanced" Required="false" Mask="false">8089</Config>
+  <Config Name="Chemin de la base" Target="DLHUB_DB_PATH" Default="/data/dlhub.db" Mode="" Description="Chemin SQLite dans le conteneur ; laisser sous /data pour survivre au redémarrage." Type="Variable" Display="advanced" Required="false" Mask="false">/data/dlhub.db</Config>
+
+  <Config Name="URL qBittorrent" Target="QBIT_URL" Default="" Mode="" Description="URL de l'API web qBittorrent, ex. http://192.168.1.10:8080. Vide = source torrent désactivée." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Utilisateur qBittorrent" Target="QBIT_USER" Default="" Mode="" Description="Identifiant du compte qBittorrent." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Mot de passe qBittorrent" Target="QBIT_PASS" Default="" Mode="" Description="Mot de passe qBittorrent. Jamais stocké dans l'image." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+
+  <Config Name="URL Prowlarr" Target="PROWLARR_URL" Default="" Mode="" Description="URL de Prowlarr, ex. http://192.168.1.10:9696. Vide = source Prowlarr désactivée." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Clé API Prowlarr" Target="PROWLARR_API_KEY" Default="" Mode="" Description="Clé d'API Prowlarr (Settings > General)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+
+  <Config Name="Dossier surveillé (conteneur)" Target="JD_WATCH_DIR" Default="/watch" Mode="" Description="Chemin interne du FolderWatch JDownloader. Doit correspondre au montage /watch." Type="Variable" Display="advanced" Required="false" Mask="false">/watch</Config>
+  <Config Name="Veille stricte" Target="JD_WATCH_STRICT" Default="0" Mode="" Description="1 = refuser de démarrer si JD_WATCH_DIR n'est pas un vrai point de montage. 0 = avertir et laisser /readyz passer en 503 (healthcheck unhealthy)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+  <Config Name="Jeton de maintenance" Target="MAINTENANCE_TOKEN" Default="" Mode="" Description="Jeton Bearer exigé sur POST /maintenance/run. Vide = endpoint désactivé (404)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Sources de plugins" Target="PLUGIN_SOURCES" Default="" Mode="" Description="URL de fichiers .py de plugins qBittorrent, séparées par des virgules. Vide = liste par défaut du code." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>

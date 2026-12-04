@@ -65,6 +65,10 @@ class Settings:
     grab_timeout: float = 15.0
     host: str = "0.0.0.0"
     jd_watch_dir: str = ""
+    # Refus de démarrer si JD_WATCH_DIR n'est pas un vrai point de montage.
+    # Faux par défaut : l'entrypoint avertit et /readyz passe en 503, sans
+    # empêcher un démarrage volontairement hors conteneur.
+    jd_watch_strict: bool = False
     jd_consume_timeout: float = 60.0
     ddl_enabled: bool = False
     # --- lot 3 : maintenance ------------------------------------------------
@@ -100,6 +104,8 @@ class Settings:
             # Dossier surveillé par JDownloader (FolderWatch). Vide = DDL
             # désactivé côté envoi, les parseurs restent interrogeables.
             jd_watch_dir=_env("JD_WATCH_DIR"),
+            jd_watch_strict=_env("JD_WATCH_STRICT", default="0").lower()
+            in {"1", "true", "yes", "on"},
             jd_consume_timeout=float(_env("JD_CONSUME_TIMEOUT", default="60")),
             # Permet de couper les trois parseurs DDL (tests, déploiement).
             ddl_enabled=_env("DDL_ENABLED", default="1").lower() not in {"0", "false", "no", "off"},

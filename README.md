@@ -164,6 +164,14 @@ externe). Il est protégé par un jeton partagé :
 `GET /health` et `GET /sources` restent **publics** : ils ne font que lire un
 état déjà calculé, sans lancer d'action ni toucher qBittorrent.
 
+`GET /health` répond **toujours** `200` (rapport complet dans le corps :
+`status`, `sources`, `maintenance`). La sonde de disponibilité utilisée par le
+HEALTHCHECK est `GET /readyz` : `200` quand tout est prêt, `503` dès qu'une
+source configurée est en `error`/`degraded` ou que `/watch` n'est pas un vrai
+point de montage. Son corps porte un tableau `problems` qui nomme la cause.
+Une source configurée mais jamais sondée (`unknown`) ne bloque pas : le premier
+démarrage reste possible.
+
 ### Ce qui reste manuel
 
 - **La liste des plugins** : `PLUGIN_SOURCES` est une liste d'URL de fichiers
@@ -215,6 +223,7 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
 | `QBIT_GRAB_TIMEOUT` | Attente max. (s) de l'apparition d'un torrent après un grab plugin | `15` |
 | `JD_WATCH_DIR` | Dossier surveillé par JDownloader (FolderWatch) ; vide = envoi DDL désactivé | vide |
+| `JD_WATCH_STRICT` | `1` = refuser de démarrer si `JD_WATCH_DIR` n'est pas un vrai point de montage ; `0` = avertir et passer `/readyz` en `503` | `0` |
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
 | `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
@@ -226,6 +235,44 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `PROBE_TIMEOUT` | Délai max. (s) d'une sonde et d'un téléchargement de plugin | `10` |
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
+
+## Installation en conteneur
+
+Procédure complète : [`docs/INSTALL.md`](docs/INSTALL.md). Résumé Unraid :
+
+1. récupérer l'image : le dépôt et le paquet GHCR sont **publics**, donc
+   `docker pull ghcr.io/guillian77/dl-hub:latest` fonctionne sans identifiants ;
+   ou la construire :
+   `docker build -t ghcr.io/guillian77/dl-hub:latest .` ;
+2. installer le template :
+   `wget -O /boot/config/plugins/dockerMan/templates-user/dl-hub.xml https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.xml`
+   puis **Docker → Add Container → dl-hub** ;
+3. monter `/mnt/user/appdata/dl-hub` sur `/data` (base SQLite) et le dossier
+   FolderWatch de JDownloader sur `/watch` en lecture-écriture ;
+4. renseigner `QBIT_*`, `PROWLARR_*` et `MAINTENANCE_TOKEN`, puis vérifier
+   `curl -s http://<unraid>:8089/health`.
+
+Côté JDownloader, la fonction **FolderWatch** doit être activée et pointer sur
+le même dossier hôte que le montage `/watch` ; dl-hub y dépose les
+`.crawljob` (voir [Routage DDL](#routage-ddl-et-limites-connues)).
+
+Hors Unraid, `docker-compose.yml` sert de référence :
+
+```bash
+printf 'QBIT_URL=http://192.168.1.10:8080\nQBIT_USER=admin\nQBIT_PASS=secret\nJD_WATCH_DIR_HOST=/srv/jdownloader/watch\n' > .env
+docker compose up -d --build
+curl -s http://localhost:8089/health
+```
+
+**Limites de cette livraison** : l'image n'a **pas** été construite ni lancée
+ici, faute de démon Docker dans l'environnement de développement. Le Dockerfile,
+le template et le compose sont vérifiés statiquement par
+`tests/test_lot4_config.py`, et l'application a été démarrée en local avec les
+variables exactes du template (`/health` répond `200`), mais `docker build`,
+l'UID réel du PID 1 dans le conteneur (`cat /proc/1/status`, pas
+`docker exec ... id` qui s'exécute en root), le HEALTHCHECK Docker et
+le déploiement Unraid restent à valider au premier démarrage réel. Le détail
+est dans [`docs/INSTALL.md`](docs/INSTALL.md#9-limites-connues).
 
 ## Lancement local
 
