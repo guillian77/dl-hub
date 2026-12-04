@@ -827,6 +827,7 @@ def test_job_state_horodatages_iso_et_prochaine_passe() -> None:
 
 
 def _app(server_url: Optional[str], tmp_path: Path, **overrides: Any) -> TestClient:
+    options: dict[str, Any] = {"maintenance_token": "jeton-de-test", **overrides}
     settings = replace(
         Settings.from_env(),
         db_path=str(tmp_path / "history.db"),
@@ -837,9 +838,12 @@ def _app(server_url: Optional[str], tmp_path: Path, **overrides: Any) -> TestCli
         qbit_user="admin" if server_url else "",
         qbit_pass="secret-de-test" if server_url else "",
         jd_watch_dir="",
-        **overrides,
+        **options,
     )
     return TestClient(create_app(settings))
+
+
+AUTH = {"Authorization": "Bearer jeton-de-test"}
 
 
 def test_health_expose_les_dates_de_passe(tmp_path: Path) -> None:
@@ -859,7 +863,7 @@ def test_health_expose_les_dates_de_passe(tmp_path: Path) -> None:
             assert maintenance["jobs"]["liveness"]["next_run"]
             assert maintenance["jobs"]["liveness"]["last_run"] is None
 
-            run = client.post("/maintenance/run?job=liveness")
+            run = client.post("/maintenance/run?job=liveness", headers=AUTH)
             assert run.status_code == 200, run.text
             assert run.json()["status"] == "ok", run.text
 
@@ -876,15 +880,55 @@ def test_health_sans_maintenance(tmp_path: Path) -> None:
     with client:
         health = client.get("/health").json()
         assert health["maintenance"] == {"enabled": False}
-        response = client.post("/maintenance/run?job=liveness")
+        response = client.post("/maintenance/run?job=liveness", headers=AUTH)
         assert response.status_code == 503
 
 
 def test_maintenance_run_refuse_un_job_inconnu(tmp_path: Path) -> None:
     client = _app(None, tmp_path)
     with client:
-        response = client.post("/maintenance/run?job=inconnu")
+        response = client.post("/maintenance/run?job=inconnu", headers=AUTH)
         assert response.status_code == 400
+
+
+def test_maintenance_run_exige_le_jeton(tmp_path: Path) -> None:
+    """Sans jeton ou avec un mauvais jeton : refus ; bon jeton : exécution."""
+    client = _app(None, tmp_path, maintenance_token="s3cret")
+    with client:
+        absent = client.post("/maintenance/run?job=liveness")
+        assert absent.status_code == 401, absent.text
+        assert absent.headers.get("www-authenticate") == "Bearer"
+
+        faux = client.post(
+            "/maintenance/run?job=liveness", headers={"Authorization": "Bearer faux"}
+        )
+        assert faux.status_code == 401, faux.text
+
+        # Mauvais schéma : le jeton seul ne suffit pas.
+        sans_schema = client.post(
+            "/maintenance/run?job=liveness", headers={"Authorization": "s3cret"}
+        )
+        assert sans_schema.status_code == 401, sans_schema.text
+
+        ok = client.post(
+            "/maintenance/run?job=liveness", headers={"Authorization": "Bearer s3cret"}
+        )
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["status"] == "ok", ok.text
+
+        # /health et /sources restent publics : lecture seule, sans action.
+        assert client.get("/health").status_code == 200
+        assert client.get("/sources").status_code == 200
+
+
+def test_maintenance_run_sans_jeton_configure_est_inexistant(tmp_path: Path) -> None:
+    """Jeton non configuré : l'endpoint n'existe pas (404), il n'est pas ouvert."""
+    client = _app(None, tmp_path, maintenance_token="")
+    with client:
+        response = client.post("/maintenance/run?job=liveness")
+        assert response.status_code == 404, response.text
+        assert client.get("/health").status_code == 200
+        assert client.get("/sources").status_code == 200
 
 
 def test_sources_expose_le_statut_sonde(tmp_path: Path) -> None:
@@ -898,7 +942,7 @@ def test_sources_expose_le_statut_sonde(tmp_path: Path) -> None:
     with FakeServer(_qbit_handler(state)) as server:
         client = _app(server.url, tmp_path)
         with client:
-            client.post("/maintenance/run?job=liveness")
+            client.post("/maintenance/run?job=liveness", headers=AUTH)
             sources = client.get("/sources").json()["sources"]
             row = next(s for s in sources if s["name"] == "qbit_plugins")
             assert row["status"] == "degraded"
@@ -909,6 +953,6 @@ def test_sources_expose_le_statut_sonde(tmp_path: Path) -> None:
 def test_maintenance_run_plugins_sans_qbittorrent(tmp_path: Path) -> None:
     client = _app(None, tmp_path)
     with client:
-        response = client.post("/maintenance/run?job=plugins")
+        response = client.post("/maintenance/run?job=plugins", headers=AUTH)
         assert response.status_code == 200
         assert response.json()["status"] == "disabled"

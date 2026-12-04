@@ -149,6 +149,21 @@ UTC), plus `last_status`, `last_duration_ms`, `runs`, `failures`, `skipped` et
 le dernier rapport. `MAINTENANCE_ENABLED=0` coupe tout (les endpoints répondent
 alors `503`).
 
+### Déclenchement manuel protégé
+
+`POST /maintenance/run` lance une passe immédiatement (diagnostic, cron
+externe). Il est protégé par un jeton partagé :
+
+- `MAINTENANCE_TOKEN` renseigné → en-tête obligatoire
+  `Authorization: Bearer <jeton>` ; sans lui ou avec un mauvais jeton, réponse
+  `401` (`WWW-Authenticate: Bearer`) ;
+- `MAINTENANCE_TOKEN` vide (défaut) → **l'endpoint n'existe pas** : `404`.
+  Aucun déclencheur n'est ouvert par défaut sur une application qui écoute
+  `0.0.0.0`. Définir un jeton est donc obligatoire pour utiliser le cron.
+
+`GET /health` et `GET /sources` restent **publics** : ils ne font que lire un
+état déjà calculé, sans lancer d'action ni toucher qBittorrent.
+
 ### Ce qui reste manuel
 
 - **La liste des plugins** : `PLUGIN_SOURCES` est une liste d'URL de fichiers
@@ -203,6 +218,7 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
 | `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
+| `MAINTENANCE_TOKEN` | Jeton exigé (`Authorization: Bearer`) sur `POST /maintenance/run` ; vide = endpoint désactivé (`404`) | vide |
 | `PLUGIN_SOURCES` | URL de fichiers `.py` de plugins, séparées par des virgules | dépôt officiel + dépôt communautaire (voir `app/config.py`) |
 | `PLUGIN_REFRESH_INTERVAL_HOURS` | Intervalle de la passe de mise à jour des plugins (heures) | `12` |
 | `LIVENESS_INTERVAL_HOURS` | Intervalle de la passe de vivacité (heures) | `24` |
@@ -262,9 +278,13 @@ curl -s http://localhost:8089/health
 curl -s http://localhost:8089/sources
 
 # Maintenance : lancer une passe immédiatement (liveness | plugins | all)
-curl -s -X POST 'http://localhost:8089/maintenance/run?job=liveness'
-curl -s -X POST 'http://localhost:8089/maintenance/run?job=plugins'
-curl -s -X POST 'http://localhost:8089/maintenance/run?job=all'
+# Exige MAINTENANCE_TOKEN configuré et l'en-tête Authorization: Bearer.
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=liveness'
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=plugins'
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=all'
 ```
 
 `/health` porte aussi un bloc `maintenance` avec `last_run` et `next_run` de

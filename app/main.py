@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Optional
 from urllib.parse import unquote, urlparse
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 
 from app.clients.jdownloader import (
     JDownloaderClient,
@@ -140,6 +141,16 @@ def _sort(query: str, results: list[Result]) -> list[Result]:
         key=lambda r: (_relevance(query, r.title), r.seeders or 0),
         reverse=True,
     )
+
+
+def _maintenance_token_ok(authorization: Optional[str], expected: str) -> bool:
+    """Vérifie ``Authorization: Bearer <jeton>`` à temps constant."""
+    if not authorization:
+        return False
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        return False
+    return secrets.compare_digest(value.strip(), expected)
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -273,13 +284,27 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"sources": [state.as_dict() for state in registry.all()]}
 
     @app.post("/maintenance/run")
-    def run_maintenance(job: str = Query(default="all")) -> dict[str, Any]:
+    def run_maintenance(
+        job: str = Query(default="all"),
+        authorization: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
         """Lance une passe immédiatement (vivacité, plugins, ou les deux).
 
-        Sert au diagnostic et au cron Hermes ; ce n'est pas une alerte
-        sortante. Une passe déjà en cours n'est jamais doublée : la réponse
-        porte alors ``status: "busy"``.
+        Protégé par ``MAINTENANCE_TOKEN`` (en-tête ``Authorization: Bearer``).
+        Sans jeton configuré, l'endpoint n'existe pas : ``404`` explicite plutôt
+        qu'un déclencheur ouvert sur une application qui écoute ``0.0.0.0``.
+        Sert au diagnostic et au cron Hermes ; ce n'est pas une alerte sortante.
+        Une passe déjà en cours n'est jamais doublée : la réponse porte alors
+        ``status: "busy"``.
         """
+        if not settings.maintenance_token:
+            raise HTTPException(status_code=404, detail="Not Found")
+        if not _maintenance_token_ok(authorization, settings.maintenance_token):
+            raise HTTPException(
+                status_code=401,
+                detail="jeton de maintenance requis (Authorization: Bearer)",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         if scheduler is None:
             raise HTTPException(status_code=503, detail="maintenance désactivée")
         if job == "all":

@@ -74,6 +74,9 @@ class Settings:
     maintenance_enabled: bool = True
     probe_query: str = "matrix"
     probe_timeout: float = 10.0
+    # Jeton partagé exigé sur POST /maintenance/run. Vide = endpoint désactivé
+    # (404) : il n'existe aucune version ouverte par défaut.
+    maintenance_token: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -111,6 +114,8 @@ class Settings:
             # Requête utilisée par les sondes : une recherche réelle mais banale.
             probe_query=_env("LIVENESS_QUERY", default="matrix"),
             probe_timeout=float(_env("PROBE_TIMEOUT", default="10")),
+            # Jeton du déclenchement manuel des passes de maintenance.
+            maintenance_token=_env("MAINTENANCE_TOKEN"),
         )
 
 
