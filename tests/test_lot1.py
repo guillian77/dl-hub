@@ -84,7 +84,7 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
             return parse_qs(self.rfile.read(length).decode("utf-8"))
 
         def _authed(self) -> bool:
-            return "SID=fakesid" in (self.headers.get("Cookie") or "")
+            return f"SID={state['sid']}" in (self.headers.get("Cookie") or "")
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
@@ -96,8 +96,15 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
                 )
                 if state["fail_login"] or not valid:
                     return self._send(200, b"Fails.")
-                return self._send(200, b"Ok.", headers={"Set-Cookie": "SID=fakesid; Path=/"})
+                state["logins"] += 1
+                return self._send(
+                    200, b"Ok.", headers={"Set-Cookie": f"SID={state['sid']}; Path=/"}
+                )
             if not self._authed():
+                # Consomme le corps pour ne pas désynchroniser la connexion keep-alive.
+                length = int(self.headers.get("Content-Length", "0"))
+                if length:
+                    self.rfile.read(length)
                 return self._send(403, b"Forbidden")
             if path == "/api/v2/search/start":
                 state["last_query"] = self._read_form().get("pattern", [""])[0]
@@ -163,6 +170,8 @@ def qbit_server() -> Any:
         "user": QBIT_USER,
         "pass": QBIT_PASS,
         "fail_login": False,
+        "sid": "fakesid",
+        "logins": 0,
         "results": QBIT_FIXTURE,
         "torrents": [],
         "last_query": None,
@@ -343,6 +352,35 @@ def test_dedupe_normalise_hexadecimal_et_base32() -> None:
     )
     assert len(merged) == 1
     assert merged[0].seeders == 50
+
+
+def test_search_sort_by_relevance_then_seeders(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
+    with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
+        results = client.post("/search", json={"query": "andor"}).json()["results"]
+
+    # Pertinence décroissante (« andor » présent), puis seeders décroissants.
+    assert [(r["title"], r["seeders"]) for r in results] == [
+        ("Andor S01E01 1080p FRENCH WEB-DL", 800),
+        ("Andor S01E01 1080p FRENCH WEB-DL", 500),
+        ("Andor S01E03 2160p MULTI FRENCH", 50),
+        ("Andor S01E02 720p VOSTFR HDTV", 30),
+        ("The Bear S02 1080p ENGLISH WEB-DL", 120),
+        ("Random English Movie 1080p ENGLISH", 5),
+    ]
+
+
+def test_qbit_reauthenticates_once_after_expired_cookie(qbit_server: Any) -> None:
+    client = QbitClient(qbit_server.url, QBIT_USER, QBIT_PASS, timeout=2.0)
+    try:
+        client.login()
+        assert qbit_server.state["logins"] == 1
+
+        # Le serveur invalide le cookie : le prochain appel authentifié renvoie 403.
+        qbit_server.state["sid"] = "sid-renouvele"
+        assert client.search_start("andor") == 1
+        assert qbit_server.state["logins"] == 2
+    finally:
+        client.close()
 
 
 def _free_port() -> int:
