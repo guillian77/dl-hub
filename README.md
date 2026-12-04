@@ -227,6 +227,41 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
 
+## Installation en conteneur
+
+Procédure complète : [`docs/INSTALL.md`](docs/INSTALL.md). Résumé Unraid :
+
+1. récupérer l'image (`ghcr.io/guillian77/dl-hub:latest`) ou la construire :
+   `docker build -t ghcr.io/guillian77/dl-hub:latest .` ;
+2. installer le template :
+   `wget -O /boot/config/plugins/dockerMan/templates-user/dl-hub.xml https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.xml`
+   puis **Docker → Add Container → dl-hub** ;
+3. monter `/mnt/user/appdata/dl-hub` sur `/data` (base SQLite) et le dossier
+   FolderWatch de JDownloader sur `/watch` en lecture-écriture ;
+4. renseigner `QBIT_*`, `PROWLARR_*` et `MAINTENANCE_TOKEN`, puis vérifier
+   `curl -s http://<unraid>:8089/health`.
+
+Côté JDownloader, la fonction **FolderWatch** doit être activée et pointer sur
+le même dossier hôte que le montage `/watch` ; dl-hub y dépose les
+`.crawljob` (voir [Routage DDL](#routage-ddl-et-limites-connues)).
+
+Hors Unraid, `docker-compose.yml` sert de référence :
+
+```bash
+printf 'QBIT_URL=http://192.168.1.10:8080\nQBIT_USER=admin\nQBIT_PASS=secret\nJD_WATCH_DIR_HOST=/srv/jdownloader/watch\n' > .env
+docker compose up -d --build
+curl -s http://localhost:8089/health
+```
+
+**Limites de cette livraison** : l'image n'a **pas** été construite ni lancée
+ici, faute de démon Docker dans l'environnement de développement. Le Dockerfile,
+le template et le compose sont vérifiés statiquement par
+`tests/test_lot4_config.py`, et l'application a été démarrée en local avec les
+variables exactes du template (`/health` répond `200`), mais `docker build`,
+l'UID réel dans le conteneur (`docker exec dl-hub id`), le HEALTHCHECK Docker et
+le déploiement Unraid restent à valider au premier démarrage réel. Le détail
+est dans [`docs/INSTALL.md`](docs/INSTALL.md#9-limites-connues).
+
 ## Lancement local
 
 ```bash
