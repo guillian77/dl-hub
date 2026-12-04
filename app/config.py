@@ -78,6 +78,10 @@ class Settings:
     maintenance_enabled: bool = True
     probe_query: str = "matrix"
     probe_timeout: float = 10.0
+    # Nombre minimal de résultats attendus sur la requête de référence. En
+    # dessous, la source est dégradée : la recherche ne rend plus rien alors
+    # qu'elle le devrait (parseur cassé, site changé).
+    probe_min_results: int = 1
     # Jeton partagé exigé sur POST /maintenance/run. Vide = endpoint désactivé
     # (404) : il n'existe aucune version ouverte par défaut.
     maintenance_token: str = ""
@@ -120,6 +124,7 @@ class Settings:
             # Requête utilisée par les sondes : une recherche réelle mais banale.
             probe_query=_env("LIVENESS_QUERY", default="matrix"),
             probe_timeout=float(_env("PROBE_TIMEOUT", default="10")),
+            probe_min_results=max(1, int(_env("LIVENESS_MIN_RESULTS", default="1"))),
             # Jeton du déclenchement manuel des passes de maintenance.
             maintenance_token=_env("MAINTENANCE_TOKEN"),
         )

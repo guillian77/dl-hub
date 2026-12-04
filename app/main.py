@@ -222,7 +222,10 @@ def create_app(
 
     # --- maintenance (lot 3) ----------------------------------------------
     liveness = LivenessChecker(
-        sources, query=settings.probe_query, timeout=settings.probe_timeout
+        sources,
+        query=settings.probe_query,
+        timeout=settings.probe_timeout,
+        min_results=settings.probe_min_results,
     )
     plugin_refresher: Optional[PluginRefresher] = None
     if qbit_client is not None:

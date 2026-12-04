@@ -30,6 +30,11 @@ from app.sources.base import (
 
 DEFAULT_QUERY = "matrix"
 DEFAULT_TIMEOUT = 10.0
+# Un site vivant peut légitimement ne rien rendre pour une requête quelconque ;
+# c'est pourquoi la vivacité utilise une requête de référence (LIVENESS_QUERY)
+# qui existe forcément. En dessous de ce seuil, la source est dégradée : le
+# parseur ne trouve plus rien, même sur un terme connu.
+DEFAULT_MIN_RESULTS = 1
 
 
 class LivenessChecker:
@@ -39,11 +44,13 @@ class LivenessChecker:
         *,
         query: str = DEFAULT_QUERY,
         timeout: float = DEFAULT_TIMEOUT,
+        min_results: int = DEFAULT_MIN_RESULTS,
         max_workers: Optional[int] = None,
     ) -> None:
         self.sources = list(sources)
         self.query = query
         self.timeout = timeout
+        self.min_results = max(1, int(min_results))
         self.max_workers = max_workers or max(4, min(16, len(self.sources) or 1))
 
     def run(self) -> dict[str, Any]:
@@ -76,6 +83,7 @@ class LivenessChecker:
                         probe = ProbeResult(
                             STATUS_ERROR, 0, f"{type(exc).__name__}: {exc}"
                         )
+                    probe = self._apply_reference_threshold(probe)
                     self._record(source, probe)
                     counts[probe.status] = counts.get(probe.status, 0) + 1
             finally:
@@ -91,6 +99,25 @@ class LivenessChecker:
         }
 
     # -- interne ------------------------------------------------------------
+    def _apply_reference_threshold(self, probe: ProbeResult) -> ProbeResult:
+        """Dégrade une sonde « ok » qui ne prouve pas la recherche de référence.
+
+        Un parseur cassé répond 200 et ne rend rien : sans ce garde-fou, la
+        source resterait ``ok`` avec 0 résultat et la panne serait invisible.
+        Les sondes qui ne comptent pas de résultats (``result_count is None``)
+        ne sont pas jugées ici.
+        """
+        count = probe.result_count
+        if probe.status != STATUS_OK or count is None or count >= self.min_results:
+            return probe
+        return ProbeResult(
+            STATUS_DEGRADED,
+            probe.latency_ms,
+            f"{count} résultat(s) pour la requête de référence {self.query!r} "
+            f"(seuil {self.min_results}) : recherche muette, parseur ou site en cause",
+            result_count=count,
+        )
+
     def _probe_one(self, source: BaseSource) -> ProbeResult:
         try:
             probe = source.probe(query=self.query, timeout=self.timeout)
@@ -108,3 +135,7 @@ class LivenessChecker:
         state.last_error = None if probe.status == STATUS_OK else probe.message
         state.last_checked = utc_now()
         state.last_latency_ms = probe.latency_ms
+        # Le compte de la recherche de référence remplace le compteur de la
+        # dernière recherche utilisateur : c'est lui qui a jugé la source.
+        if probe.result_count is not None:
+            state.last_result_count = probe.result_count

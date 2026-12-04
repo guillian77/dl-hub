@@ -109,7 +109,9 @@ dans `/health`.
 ### 2. Vivacité des sources
 
 Chaque source répond à une sonde légère, bornée par `PROBE_TIMEOUT`
-(`LIVENESS_INTERVAL_HOURS`, requête `LIVENESS_QUERY`) :
+(`LIVENESS_INTERVAL_HOURS`) et lancée sur une **requête de référence**
+`LIVENESS_QUERY` (un terme qui existe forcément sur ces sites, `matrix` par
+défaut) :
 
 | Source | Sonde | Coût |
 |---|---|---|
@@ -119,17 +121,22 @@ Chaque source répond à une sonde légère, bornée par `PROBE_TIMEOUT`
 
 Trois verdicts, jamais confondus :
 
-- `ok` : la source sert (réponse + au moins un résultat pour un site DDL,
-  au moins un plugin actif pour qBittorrent) ;
+- `ok` : la source sert (réponse + au moins `LIVENESS_MIN_RESULTS` résultat(s)
+  sur la requête de référence pour un site DDL, au moins un plugin actif pour
+  qBittorrent) ;
 - `degraded` : la source **répond** mais ne rend rien d'exploitable —
   recherche à 0 résultat, 403 Cloudflare, plugin installé mais désactivé,
   alertes Prowlarr. C'est le cas « le site est vivant, le parseur est cassé » ;
 - `error` : injoignable (DNS, TLS, délai dépassé, connexion refusée).
 
 `GET /sources` expose pour chaque source `status`, `last_error` (message court,
-y compris pour `degraded`), `last_checked` (ISO 8601 UTC) et
-`last_latency_ms`. Une source non configurée reste `disabled` et n'émet aucune
-requête.
+y compris pour `degraded`), `last_checked` (ISO 8601 UTC), `last_latency_ms` et
+`last_result_count` (résultats de la dernière recherche ; ceux de la recherche
+de référence pour les sources qui en font une). Une
+recherche de référence muette — moins de `LIVENESS_MIN_RESULTS` résultats —
+passe la source en `degraded` avec un message explicite : un parseur cassé ne
+peut plus rester `ok` à 0 résultat. Une source non configurée reste `disabled`
+et n'émet aucune requête.
 
 ### 3. Planificateur interne
 
@@ -234,7 +241,8 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `PLUGIN_SOURCES` | URL de fichiers `.py` de plugins, séparées par des virgules | dépôt officiel + dépôt communautaire (voir `app/config.py`) |
 | `PLUGIN_REFRESH_INTERVAL_HOURS` | Intervalle de la passe de mise à jour des plugins (heures) | `12` |
 | `LIVENESS_INTERVAL_HOURS` | Intervalle de la passe de vivacité (heures) | `24` |
-| `LIVENESS_QUERY` | Requête utilisée par les sondes (recherche réelle mais banale) | `matrix` |
+| `LIVENESS_QUERY` | Requête de référence des sondes (un terme qui existe forcément) | `matrix` |
+| `LIVENESS_MIN_RESULTS` | Résultats minimaux attendus sur la requête de référence ; en dessous, la source passe `degraded` | `1` |
 | `PROBE_TIMEOUT` | Délai max. (s) d'une sonde et d'un téléchargement de plugin | `10` |
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |

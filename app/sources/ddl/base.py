@@ -316,9 +316,13 @@ class DdlSource(BaseSource):
                 STATUS_DEGRADED,
                 latency,
                 f"HTTP {response.status_code} mais 0 résultat pour {query!r}",
+                result_count=0,
             )
         return ProbeResult(
-            STATUS_OK, latency, f"{len(items)} résultat(s) pour {query!r}"
+            STATUS_OK,
+            latency,
+            f"{len(items)} résultat(s) pour {query!r}",
+            result_count=len(items),
         )
 
 

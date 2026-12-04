@@ -22,10 +22,62 @@ from app.sources.base import (
 
 _QUALITY = re.compile(r"\b(2160p|1080p|720p|480p|4k|bluray|web-?dl|webrip|hdtv)\b", re.IGNORECASE)
 
+# Lignes de diagnostic que qBittorrent insère lui-même dans
+# ``/api/v2/search/results`` quand un plugin échoue (issue #38). Elles portent
+# ``fileSize``/``nbSeeders`` négatifs et ne sont pas des torrents.
+_DIAGNOSTIC_TITLE = re.compile(
+    r"(?:"
+    r"^jackett\b"
+    r"|\bapi key error\b"
+    r"|\bplugin error\b"
+    r"|\bno results? (?:returned|found)\b"
+    r"|\b(?:search )?(?:engine|plugin) (?:failed|is not working)\b"
+    r"|right-click this row"
+    r"|^error\b"
+    r")",
+    re.IGNORECASE,
+)
+
+_HTTP_URL = re.compile(r"^https?://", re.IGNORECASE)
+
 
 def _quality(title: str) -> str | None:
     match = _QUALITY.search(title)
     return match.group(1).lower() if match else None
+
+
+def is_diagnostic_row(item: dict[str, Any]) -> bool:
+    """Vrai si l'entrée brute est un message d'erreur de plugin, pas un torrent.
+
+    Trois signatures, dont chacune suffit sur les lignes réellement observées :
+
+    - ``fileSize`` ou ``nbSeeders`` négatifs (qBittorrent met ``-1``) ;
+    - titre connu d'un message d'erreur (Jackett sans clé d'API, plugin cassé) ;
+    - ni aimant ni info-hash *et* pas de lien de fichier http(s) : il ne reste
+      alors rien de grabbable, donc ce n'est pas un résultat.
+
+    Le critère « ni aimant ni info-hash » n'est volontairement pas suffisant
+    seul : un plugin réel (limetorrents) rend une page HTML sans aimant, et un
+    filtre littéral supprimerait tous ses résultats.
+    """
+    size = _to_int(item.get("fileSize"))
+    if size is not None and size < 0:
+        return True
+    seeders = _to_int(item.get("nbSeeders"))
+    if seeders is not None and seeders < 0:
+        return True
+    title = (item.get("fileName") or "").strip()
+    if title and _DIAGNOSTIC_TITLE.search(title):
+        return True
+    magnet = (item.get("fileUrl") or "").strip().startswith("magnet:")
+    # L'API n'expose pas d'info-hash ; le champ est lu s'il apparaît un jour.
+    info_hash = str(item.get("infoHash") or "").strip()
+    if not magnet and not info_hash:
+        # Sans aimant ni hash, seule l'URL de fichier peut encore prouver qu'un
+        # lien existe. Sinon, la ligne n'est qu'un déchet de diagnostic.
+        if not _HTTP_URL.match((item.get("fileUrl") or "").strip()):
+            return True
+    return False
 
 
 class QbitPluginsSource(BaseSource):
@@ -97,6 +149,9 @@ class QbitPluginsSource(BaseSource):
         """
         title = (item.get("fileName") or "").strip()
         if not title:
+            return None
+        # Une ligne de diagnostic de plugin n'est jamais un résultat grabbable.
+        if is_diagnostic_row(item):
             return None
         file_url = (item.get("fileUrl") or "").strip()
         descr_link = (item.get("descrLink") or "").strip()
