@@ -20,6 +20,7 @@ reconstitutions.
 | `GET` | `/history` | derniers téléchargements enregistrés | non |
 | `GET` | `/sources` | état de chaque source | non |
 | `GET` | `/health` | vivacité globale + état de la maintenance | non |
+| `GET` | `/readyz` | disponibilité réelle, sonde du HEALTHCHECK Docker | non |
 | `POST` | `/maintenance/run` | déclenche une passe de maintenance | `Bearer` |
 
 Un test (`tests/test_docs.py`) échoue si une route de `app/main.py` n'est pas
@@ -483,6 +484,122 @@ est `false` quand qBittorrent n'est pas configuré (aucune fonction associée).
 ### Codes d'erreur
 
 Aucun code applicatif : `200` systématiquement.
+
+---
+
+## `GET /readyz`
+
+Sonde de **disponibilité** : c'est elle qu'interroge le `HEALTHCHECK` de
+l'image (`Dockerfile`, `curl -fsS "http://127.0.0.1:${PORT:-8089}/readyz"`) et
+le healthcheck de `docker-compose.yml`. `curl -f` rend un `503` comme un échec :
+au bout de `--retries=3` le conteneur passe `unhealthy`. C'est la différence
+avec `/health`, qui répond toujours `200` pour ne pas casser les clients
+existants.
+
+Deux causes de `not-ready` :
+
+- une source **configurée** est en `error` ou `degraded` (qBittorrent ou
+  Prowlarr injoignable, recherche cassée) ;
+- `DDL_ENABLED=1` avec `JD_WATCH_DIR` renseigné et ce dossier n'est pas un vrai
+  point de montage (`/proc/self/mountinfo`) : les `.crawljob` seraient écrits
+  dans la couche éphémère du conteneur puis perdus au redémarrage.
+
+Une source configurée mais jamais sondée (`unknown`) ne bloque **pas** : le
+premier démarrage doit rester possible. Comme `/health`, la route est publique
+et ne lit qu'un état déjà calculé — aucune action, aucun accès réseau, aucune
+authentification.
+
+### Paramètres
+
+Aucun.
+
+### Exemple de requête
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8089/readyz
+```
+
+### Exemple de réponse (`200`) — prêt
+
+Réponse réelle, aucune source configurée (les deux sources sont `disabled`) :
+
+```json
+{
+  "status": "ready",
+  "version": "0.3.0",
+  "problems": [],
+  "sources": {
+    "qbit_plugins": {
+      "name": "qbit_plugins",
+      "kind": "torrent",
+      "configured": false,
+      "status": "disabled",
+      "last_error": null,
+      "last_checked": null,
+      "last_latency_ms": null,
+      "last_result_count": 0
+    },
+    "prowlarr": {
+      "name": "prowlarr",
+      "kind": "torrent",
+      "configured": false,
+      "status": "disabled",
+      "last_error": null,
+      "last_checked": null,
+      "last_latency_ms": null,
+      "last_result_count": 0
+    }
+  }
+}
+```
+
+### Exemple de réponse (`503`) — dégradé
+
+Réponse réelle avec qBittorrent configuré mais en erreur (l'état est forcé,
+aucun réseau requis) :
+
+```json
+{
+  "status": "not-ready",
+  "version": "0.3.0",
+  "problems": [
+    "source qbit_plugins: error"
+  ],
+  "sources": {
+    "qbit_plugins": {
+      "name": "qbit_plugins",
+      "kind": "torrent",
+      "configured": true,
+      "status": "error",
+      "last_error": "injoignable",
+      "last_checked": null,
+      "last_latency_ms": null,
+      "last_result_count": 0
+    },
+    "prowlarr": {
+      "name": "prowlarr",
+      "kind": "torrent",
+      "configured": false,
+      "status": "disabled",
+      "last_error": null,
+      "last_checked": null,
+      "last_latency_ms": null,
+      "last_result_count": 0
+    }
+  }
+}
+```
+
+`problems` liste une entrée lisible par cause (`source <nom>: <statut>`, ou le
+message du dossier de veille non monté) ; le corps reste structurellement
+identique entre `200` et `503`, seul `status` et le code HTTP changent.
+
+### Codes d'erreur
+
+| Code | Cas |
+|---|---|
+| `200` | `status: "ready"`, `problems` vide |
+| `503` | `status: "not-ready"` : source configurée en `error`/`degraded`, ou dossier de veille DDL non monté |
 
 ---
 
