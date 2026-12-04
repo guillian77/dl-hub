@@ -434,7 +434,7 @@ Extrait réel (une source sur deux, les deux travaux de maintenance) :
 ```json
 {
   "status": "ok",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "sources": {
     "qbit_plugins": {
       "name": "qbit_plugins",
@@ -539,7 +539,7 @@ Réponse réelle, aucune source configurée (les deux sources sont `disabled`) :
 ```json
 {
   "status": "ready",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "problems": [],
   "sources": {
     "qbit_plugins": {
@@ -574,7 +574,7 @@ aucun réseau requis) :
 ```json
 {
   "status": "not-ready",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "problems": [
     "source qbit_plugins: error"
   ],
