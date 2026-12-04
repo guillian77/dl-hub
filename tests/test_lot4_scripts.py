@@ -3,7 +3,7 @@
 Vérifie que les commandes affichées par docs/INSTALL.md fonctionnent telles
 quelles : ``scripts/backup.sh`` depuis l'hôte avec ``DLHUB_DB_PATH``, contrôle
 de l'UID du PID 1 via /proc (``docker exec ... id`` s'exécute en root), et
-présence de la procédure d'authentification du registre GHCR privé.
+présence de la procédure de récupération de l'image GHCR publique.
 """
 
 from __future__ import annotations
@@ -83,11 +83,20 @@ def test_install_md_commandes_de_verification_corrigees() -> None:
     assert re.search(r"DLHUB_DB_PATH=\S+ \\\n\s+.*scripts/backup\.sh", text)
 
 
-def test_install_et_readme_documentent_lauthentification_ghcr() -> None:
+def test_install_et_readme_documentent_le_registre_public() -> None:
+    image = "ghcr.io/guillian77/dl-hub:latest"
     install = INSTALL.read_text(encoding="utf-8")
-    assert "docker login ghcr.io" in install
-    assert "read:packages" in install
-    # L'image reste privée : rien ne doit promettre un paquet public.
-    assert "public" not in install.lower() or "privé" in install.lower()
+    # Le dépôt et le paquet GHCR sont publics : l'image se tire sans login.
+    assert image in install
+    assert f"docker pull {image}" in install
+    assert re.search(r"paquet\s+`ghcr\.io/guillian77/dl-hub`\s+est public", install)
+    assert "sans identifiants" in install
+    # Aucune instruction d'authentification obligatoire ne doit subsister.
+    assert "docker login" not in install
+    assert "read:packages" not in install
+
     readme = README.read_text(encoding="utf-8")
-    assert "docker login ghcr.io" in readme
+    assert image in readme
+    assert f"docker pull {image}" in readme
+    assert re.search(r"dépôt et le paquet GHCR sont \*\*publics\*\*", readme)
+    assert "docker login" not in readme
