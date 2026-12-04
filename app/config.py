@@ -19,6 +19,36 @@ def _env(*names: str, default: str = "") -> str:
     return default
 
 
+def _env_list(name: str) -> tuple[str, ...]:
+    """Liste séparée par des virgules, espaces et entrées vides retirés.
+
+    L'ordre est conservé et les doublons sont supprimés : la liste sert d'ordre
+    d'installation des plugins.
+    """
+    raw = os.environ.get(name) or ""
+    seen: dict[str, None] = {}
+    for chunk in raw.split(","):
+        item = chunk.strip()
+        if item:
+            seen.setdefault(item, None)
+    return tuple(seen)
+
+
+# Dépôts de plugins qBittorrent encore vivants, vérifiés en réel (HTTP 200 et
+# installation acceptée par qBittorrent 5.3.1 / WebAPI 2.16.2). Ce sont des
+# fichiers ``.py`` précis, pas des dépôts entiers : installer trente plugins
+# d'un coup casserait la recherche plus qu'autre chose.
+DEFAULT_PLUGIN_SOURCES: tuple[str, ...] = (
+    "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/torrentscsv.py",
+    "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/limetorrents.py",
+    "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/eztv.py",
+    "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/solidtorrents.py",
+    "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/torlock.py",
+    "https://raw.githubusercontent.com/LightDestory/qBittorrent-Search-Plugins/master/src/engines/nyaa.py",
+    "https://raw.githubusercontent.com/LightDestory/qBittorrent-Search-Plugins/master/src/engines/torrentgalaxy.py",
+)
+
+
 @dataclass(frozen=True)
 class Settings:
     qbit_url: str
@@ -37,6 +67,13 @@ class Settings:
     jd_watch_dir: str = ""
     jd_consume_timeout: float = 60.0
     ddl_enabled: bool = False
+    # --- lot 3 : maintenance ------------------------------------------------
+    plugin_sources: tuple[str, ...] = DEFAULT_PLUGIN_SOURCES
+    plugin_refresh_interval_hours: float = 12.0
+    liveness_interval_hours: float = 24.0
+    maintenance_enabled: bool = True
+    probe_query: str = "matrix"
+    probe_timeout: float = 10.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -63,7 +100,19 @@ class Settings:
             jd_consume_timeout=float(_env("JD_CONSUME_TIMEOUT", default="60")),
             # Permet de couper les trois parseurs DDL (tests, déploiement).
             ddl_enabled=_env("DDL_ENABLED", default="1").lower() not in {"0", "false", "no", "off"},
+            # --- lot 3 : maintenance ----------------------------------------
+            plugin_sources=_env_list("PLUGIN_SOURCES") or DEFAULT_PLUGIN_SOURCES,
+            plugin_refresh_interval_hours=float(
+                _env("PLUGIN_REFRESH_INTERVAL_HOURS", default="12")
+            ),
+            liveness_interval_hours=float(_env("LIVENESS_INTERVAL_HOURS", default="24")),
+            maintenance_enabled=_env("MAINTENANCE_ENABLED", default="1").lower()
+            not in {"0", "false", "no", "off"},
+            # Requête utilisée par les sondes : une recherche réelle mais banale.
+            probe_query=_env("LIVENESS_QUERY", default="matrix"),
+            probe_timeout=float(_env("PROBE_TIMEOUT", default="10")),
         )
+
 
     @property
     def qbit_configured(self) -> bool:

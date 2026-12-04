@@ -37,6 +37,7 @@ class QbitClient:
         self.base_url = base_url.rstrip("/")
         self._username = username
         self._password = password
+        self._timeout = timeout
         self._add_timeout = add_timeout
         self._poll_interval = poll_interval
         self._client = httpx.Client(
@@ -89,6 +90,55 @@ class QbitClient:
         return response
 
     # -- recherche ---------------------------------------------------------
+    def search_plugins(self, timeout: Optional[float] = None) -> list[dict[str, Any]]:
+        """Liste les plugins de recherche installés (``GET /search/plugins``)."""
+        response = self._request(
+            "GET", "/api/v2/search/plugins", timeout=timeout or self._timeout
+        )
+        if response.status_code != 200:
+            raise QbitError(f"search/plugins: HTTP {response.status_code}")
+        return list(response.json() or [])
+
+    def install_plugin_sources(
+        self, sources: list[str], timeout: Optional[float] = None
+    ) -> int:
+        """Installe ou met à jour des plugins depuis des URL de fichiers ``.py``.
+
+        C'est le seul moyen de mettre à jour un plugin tiers : qBittorrent ne
+        met à jour que ses plugins officiels. Le contrat de l'API est un unique
+        paramètre de formulaire ``sources``, plusieurs URL séparées par des
+        virgules.
+
+        Attention : la réponse est **200 même quand rien n'est installé** (URL
+        morte, plugin invalide). Le code HTTP ne prouve donc rien ; l'appelant
+        doit relire :meth:`search_plugins` pour vérifier. Retourne le code HTTP
+        pour la trace, rien de plus.
+        """
+        cleaned = [source.strip() for source in sources if source and source.strip()]
+        if not cleaned:
+            raise ValueError("install_plugin_sources: liste de sources vide")
+        response = self._request(
+            "POST",
+            "/api/v2/search/installPlugin",
+            data={"sources": ",".join(cleaned)},
+            timeout=timeout or self._timeout,
+        )
+        if response.status_code != 200:
+            detail = response.text.strip()
+            suffix = f": {detail}" if detail else ""
+            raise QbitError(
+                f"search/installPlugin: HTTP {response.status_code}{suffix}"
+            )
+        return response.status_code
+
+    def app_version(self, timeout: Optional[float] = None) -> str:
+        response = self._request(
+            "GET", "/api/v2/app/version", timeout=timeout or self._timeout
+        )
+        if response.status_code != 200:
+            raise QbitError(f"app/version: HTTP {response.status_code}")
+        return response.text.strip()
+
     def search_start(self, query: str, category: str = "all") -> int:
         response = self._request(
             "POST",

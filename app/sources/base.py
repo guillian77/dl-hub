@@ -5,9 +5,48 @@ from __future__ import annotations
 import threading
 import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from app.models import Result
+
+# États d'une source, exposés tels quels par /health et /sources.
+STATUS_OK = "ok"
+STATUS_DEGRADED = "degraded"  # répond mais inutilisable (recherche cassée, 403…)
+STATUS_ERROR = "error"  # injoignable, erreur de transport, exception
+STATUS_DISABLED = "disabled"  # non configurée : aucune sonde envoyée
+STATUS_UNKNOWN = "unknown"  # configurée, jamais sondée
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """Verdict d'une sonde de vivacité, borné dans le temps par l'appelant.
+
+    ``degraded`` existe pour ne pas confondre un site qui répond 200 avec une
+    recherche vide (ou un 403 Cloudflare) d'un site réellement injoignable.
+    """
+
+    status: str
+    latency_ms: int
+    message: Optional[str] = None
+
+
+def classify_probe_error(exc: BaseException) -> tuple[str, str]:
+    """Traduit une exception de sonde en (statut, message court).
+
+    Un délai dépassé ou une erreur de transport signifie « injoignable »
+    (``error``). Un code HTTP d'erreur signifie que le service répond mais
+    refuse de servir : c'est dégradé, pas injoignable.
+    """
+    import httpx
+
+    if isinstance(exc, httpx.TimeoutException):
+        return STATUS_ERROR, f"délai dépassé ({type(exc).__name__})"
+    if isinstance(exc, httpx.TransportError):
+        return STATUS_ERROR, f"injoignable ({type(exc).__name__})"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return STATUS_DEGRADED, f"HTTP {exc.response.status_code}"
+    return STATUS_ERROR, f"{type(exc).__name__}: {exc}"
 
 
 class SourceState:
@@ -17,7 +56,7 @@ class SourceState:
         self.name = name
         self.kind = kind
         self.configured = False
-        self.status = "disabled"
+        self.status = STATUS_DISABLED
         self.last_error: Optional[str] = None
         self.last_checked: Optional[str] = None
         self.last_latency_ms: Optional[int] = None
@@ -34,6 +73,7 @@ class SourceState:
             "last_latency_ms": self.last_latency_ms,
             "last_result_count": self.last_result_count,
         }
+
 
 
 class SourceRegistry:
@@ -64,6 +104,16 @@ class BaseSource(ABC):
     @abstractmethod
     def _search(self, query: str, filters: dict[str, Any]) -> list[Result]:
         ...
+
+    def probe(self, query: str = "matrix", timeout: Optional[float] = None) -> ProbeResult:
+        """Sonde de vivacité légère, bornée par ``timeout``.
+
+        Volontairement distincte de :meth:`search` : une sonde ne doit ni
+        lancer une recherche complète (coûteuse côté qBittorrent) ni enrichir
+        des fiches. Chaque source concrète l'implémente avec l'appel le moins
+        cher qui prouve qu'elle sait encore servir.
+        """
+        raise NotImplementedError(f"{type(self).__name__}.probe")
 
     def search(self, query: str, filters: Optional[dict[str, Any]] = None) -> list[Result]:
         """Recherche isolée : une source en échec ne casse jamais l'appel global."""
