@@ -127,6 +127,9 @@ def detect_language_fr(text: Optional[str]) -> Optional[str]:
     upper = text.upper()
     if "VOSTFR" in upper:
         return "fr"
+    # ``VF`` seul (badge de fiche ou de carte) vaut français, comme VFF/VFQ.
+    if re.search(r"\bVF(?:F|Q)?\b", upper):
+        return "fr"
     if "MULTI" in upper:
         return "fr"
     return None
@@ -191,6 +194,10 @@ class DdlSource(BaseSource):
     def parse_search(self, html: str) -> list[DdlItem]:
         raise NotImplementedError
 
+    def refine_items(self, items: list[DdlItem], query: str) -> list[DdlItem]:
+        """Filtre optionnel après parsing (pertinence d'une recherche)."""
+        return items
+
     def parse_detail(self, html: str, page_url: str) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -208,7 +215,7 @@ class DdlSource(BaseSource):
                 errors.append(exc)
                 batches.append([])
                 continue
-            batches.append(self.parse_search(response.text))
+            batches.append(self.refine_items(self.parse_search(response.text), query))
         if errors and len(errors) == len(self.search_sections):
             raise errors[0]
 
@@ -330,6 +337,8 @@ DDL_PAGE_HOST_TOKENS = (
     "zone-telechargement.",
     "extreme-down.",
     "annuaire-telechargement.",
+    "wawacity.",
+    "zone-annuaire.",
 )
 
 

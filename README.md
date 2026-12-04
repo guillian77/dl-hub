@@ -50,16 +50,25 @@ JavaScript ni challenge anti-bot.
 | Annuaire-Téléchargement | `.design`, `.cheap`, `.estate`, `.fitness`, `.rentals` | `200` | **retenu : `.design`** |
 | Wawacity | `.best`, `.lol`, `.vip`, `.one`, `.city` | `000` | écartés |
 | Wawacity | `.ec` | `200`, autre site de streaming anglophone | écarté |
-| Wawacity | `.design` (via `.cfd`, `.cheap`, `.rentals`) | `200`, formulaire présent mais la recherche ne renvoie aucun résultat | écarté (recherche inopérante) |
+| Wawacity | `.design` (via `.cfd`, `.cheap`, `.rentals`) | `200`, recherche `?p=films&search=` fonctionnelle (`?p=recherche&q=` ne filtre rien) | **retenu : `.design`** |
 | Tirexo | `tirexo.com` | `410` → `hydracker.ws` | écarté (devenu tracker torrent) |
 | Hydracker | `.ws` | `200`, recherche POST `torrentSearch` | écarté (torrent, pas DDL) |
-| ZT-ZA | `zone-annuaire.design` | `200` | écarté (clone du même backend ZT) |
+| ZT-ZA | `zone-annuaire.design` | `200`, recherche `?p=films\|series&search=` | **retenu : `.design`** (clone du backend ZT, liens `dl-protect`) |
 
 Parseurs livrés (un fichier par site, interface commune `DdlSource`) :
 
 - `zone_telechargement` — `GET /?p=films&search=<q>`, blocs `div.cover_global`.
 - `extreme_down` — même recherche, liens `a.top-last.thumbnails`.
 - `annuaire_telechargement` — même recherche, cartes `div.statcard-fiche`.
+- `wawacity` — même recherche, cartes `div.wa-sub-block.wa-post-detail-item`.
+- `zone_annuaire` — même recherche, tableaux de couvertures `img.aff1` (titre,
+  qualité, langue et taille dans l'attribut `onmouseover`).
+
+Wawacity et Zone-Annuaire renvoient les dix derniers ajouts quand une section
+n'a aucun résultat : le parseur filtre par titre pour ne pas remonter
+« Rocketman » sur une recherche « dexter ». Leurs fiches passent par
+`dl-protect.link` comme Zone-Téléchargement ; le lien extrait est donc réel
+mais reste soumis au captcha Turnstile de dl-protect, non contournable ici.
 
 Chaque parseur extrait `title`, l'URL de la fiche, `quality` et la langue quand
 elle est dans la liste. Pour les six premiers résultats, la fiche est lue en
