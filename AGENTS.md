@@ -61,6 +61,19 @@ module et crée donc la base `DLHUB_DB_PATH` (défaut `dlhub.db`, dans le cwd).
 Dans un script ou un test, pointer `DLHUB_DB_PATH` vers un dossier temporaire
 avant l'import (les tests existants le font).
 
+## 2 bis. Développer le code ≠ exploiter le service
+
+Ce fichier décrit le travail **sur** le dépôt (coder, tester, livrer).
+
+Pour **exploiter** un dl-hub déjà déployé depuis un agent — chercher, lancer des
+téléchargements, surveiller les sources, gérer une liste — voir `ops/README.md` :
+scripts prêts à l'emploi, skill, liste de téléchargements au format exemple et
+procédure de restauration. Aucun secret n'y figure ; les adresses passent par
+`DLHUB_URL` et `QBIT_URL`.
+
+Ne pas confondre les deux : une règle de développement ici, une procédure
+d'exploitation là-bas.
+
 ## 3. Structure
 
 ```
