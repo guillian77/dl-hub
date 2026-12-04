@@ -832,6 +832,8 @@ def _app(server_url: Optional[str], tmp_path: Path, **overrides: Any) -> TestCli
         Settings.from_env(),
         db_path=str(tmp_path / "history.db"),
         ddl_enabled=False,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
         prowlarr_url="",
         prowlarr_api_key="",
         qbit_url=server_url or "",

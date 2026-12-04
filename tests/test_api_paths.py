@@ -51,6 +51,8 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "grab_timeout": 0.5,
         "jd_watch_dir": "",
         "ddl_enabled": False,
+        "cpasbien_enabled": False,
+        "oxtorrent_enabled": False,
         "maintenance_enabled": False,
         "maintenance_token": "jeton-de-test",
     }

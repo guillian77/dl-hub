@@ -71,6 +71,11 @@ class Settings:
     jd_watch_strict: bool = False
     jd_consume_timeout: float = 60.0
     ddl_enabled: bool = False
+    # Sources torrent scrapées (sites français). Activées par défaut : elles
+    # ne coûtent rien tant qu'aucune recherche ne les interroge et exposent
+    # un aimant directement consommable par qBittorrent.
+    cpasbien_enabled: bool = True
+    oxtorrent_enabled: bool = True
     # --- lot 3 : maintenance ------------------------------------------------
     plugin_sources: tuple[str, ...] = DEFAULT_PLUGIN_SOURCES
     plugin_refresh_interval_hours: float = 12.0
@@ -113,6 +118,10 @@ class Settings:
             jd_consume_timeout=float(_env("JD_CONSUME_TIMEOUT", default="60")),
             # Permet de couper les trois parseurs DDL (tests, déploiement).
             ddl_enabled=_env("DDL_ENABLED", default="1").lower() not in {"0", "false", "no", "off"},
+            cpasbien_enabled=_env("CPASBIEN_ENABLED", default="1").lower()
+            not in {"0", "false", "no", "off"},
+            oxtorrent_enabled=_env("OXTORRENT_ENABLED", default="1").lower()
+            not in {"0", "false", "no", "off"},
             # --- lot 3 : maintenance ----------------------------------------
             plugin_sources=_env_list("PLUGIN_SOURCES") or DEFAULT_PLUGIN_SOURCES,
             plugin_refresh_interval_hours=float(

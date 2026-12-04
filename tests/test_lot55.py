@@ -237,7 +237,12 @@ def test_les_deux_sources_sont_visibles_dans_sources() -> None:
     assert ZoneAnnuaireSource in DDL_SOURCES
 
     settings = replace(
-        Settings.from_env(), db_path=":memory:", ddl_enabled=True, jd_watch_dir=""
+        Settings.from_env(),
+        db_path=":memory:",
+        ddl_enabled=True,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
+        jd_watch_dir="",
     )
     client = TestClient(create_app(settings))
     payload = client.get("/api/sources").json()
