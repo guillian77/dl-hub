@@ -14,7 +14,15 @@ from app.clients.prowlarr import ProwlarrClient
 from app.clients.qbittorrent import QbitClient
 from app.config import Settings
 from app.history import DuplicateDownload, History
-from app.models import GrabRequest, GrabResponse, Result, SearchRequest, normalize_title
+from app.models import (
+    GrabRequest,
+    GrabResponse,
+    Result,
+    SearchRequest,
+    canonical_info_hash,
+    normalize_title,
+    normalize_url,
+)
 from app.router import RouteError, TorrentRouter
 from app.sources.base import SourceRegistry
 from app.sources.prowlarr import ProwlarrSource
@@ -32,23 +40,28 @@ def _relevance(query: str, title: str) -> float:
 
 
 def _dedupe(results: list[Result]) -> list[Result]:
-    """Fusionne sur l'info-hash et, à défaut, sur le titre normalisé.
+    """Fusionne sur l'info-hash ; à défaut, sur le titre normalisé et l'URL.
 
-    Deux entrées qui partagent soit le même info-hash, soit le même titre
-    normalisé, sont considérées comme le même téléchargement.
+    Le titre seul n'est jamais une clé de fusion : deux torrents d'info-hash
+    différents restent deux résultats distincts, même à titre identique.
     """
     merged: list[Result] = []
     index: dict[str, int] = {}
 
     for result in results:
-        keys = [f"title:{normalize_title(result.title)}"]
         if result.info_hash:
-            keys.append(f"hash:{result.info_hash.lower()}")
+            keys = [f"hash:{canonical_info_hash(result.info_hash)}"]
+        else:
+            # Repli : ni aimant ni info-hash, la même release peut venir de
+            # deux sources avec une casse ou une ponctuation différente.
+            keys = [f"title:{normalize_title(result.title)}"]
+            url_key = normalize_url(result.url)
+            if url_key:
+                keys.append(f"url:{url_key}")
         position = next((index[key] for key in keys if key in index), None)
         if position is None:
-            index[keys[0]] = len(merged)
-            if len(keys) > 1:
-                index[keys[1]] = len(merged)
+            for key in keys:
+                index[key] = len(merged)
             merged.append(result)
             continue
 
@@ -70,7 +83,7 @@ def _dedupe(results: list[Result]) -> list[Result]:
         for key in keys:
             index.setdefault(key, position)
         if current.info_hash:
-            index.setdefault(f"hash:{current.info_hash.lower()}", position)
+            index.setdefault(f"hash:{canonical_info_hash(current.info_hash)}", position)
     return merged
 
 
@@ -273,3 +286,4 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
 
 app = create_app()
+
