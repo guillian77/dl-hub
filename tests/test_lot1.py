@@ -1084,3 +1084,82 @@ def test_e2e_prowlarr_search() -> None:
         payload = client.post("/search", json={"query": "andor"}).json()
         assert payload["sources"]["prowlarr"]["status"] == "ok"
         assert any(r["source"] == "prowlarr" for r in payload["results"])
+
+
+# -- issue #38 : les lignes de diagnostic des plugins ne sont pas des résultats
+
+# Charge réelle remontée par qBittorrent 5.3.1 : le plugin jackett n'a pas de
+# clé d'API, et le moteur insère cette ligne dans /search/results.
+JACKETT_DIAGNOSTIC_ROW: dict[str, Any] = {
+    "descrLink": "https://github.com/qbittorrent/search-plugins/wiki/How-to-configure-Jackett-plugin",
+    "engineName": "jackett",
+    "fileName": (
+        "Jackett: api key error! Right-click this row and select 'Open description "
+        "page' to open help. Configuration file: '/config/qBittorrent/nova3/engines/"
+        "jackett.json' Search: 'the expanse s01'"
+    ),
+    "fileSize": -1,
+    "fileUrl": "http://127.0.0.1:9117",
+    "nbLeechers": -1,
+    "nbSeeders": -1,
+    "pubDate": 0,
+    "siteUrl": "http://127.0.0.1:9117",
+}
+
+
+def test_qbit_plugin_filtre_la_ligne_de_diagnostic_jackett() -> None:
+    """La charge exacte de l'issue #38 ne doit jamais devenir un résultat."""
+    assert QbitPluginsSource._to_result(JACKETT_DIAGNOSTIC_ROW) is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        # Taille négative seule : signe d'une ligne fabriquée, pas d'un torrent.
+        {"fileSize": -1, "nbSeeders": 5, "fileName": "Un titre plausible"},
+        # Seeders négatifs seuls.
+        {"nbSeeders": -1, "fileSize": 1234, "fileName": "Un titre plausible"},
+        # Message d'erreur connu, même avec des valeurs positives.
+        {"fileName": "Plugin error: unable to parse the page", "fileSize": 1, "nbSeeders": 1},
+        {"fileName": "No results returned by the search engine", "fileSize": 1, "nbSeeders": 1},
+    ],
+    ids=["taille-negative", "seeders-negatifs", "plugin-error", "no-results"],
+)
+def test_qbit_plugin_filtre_les_signatures_de_diagnostic(overrides: dict[str, Any]) -> None:
+    item = {
+        "descrLink": "https://tracker.example/details/1",
+        "engineName": "test",
+        "fileUrl": "magnet:?xt=urn:btih:" + "a" * 40,
+        "pubDate": 1764807227,
+        **overrides,
+    }
+    assert QbitPluginsSource._to_result(item) is None
+
+
+def test_qbit_plugin_conserve_un_vrai_resultat_sans_aimant() -> None:
+    """Un plugin réel peut rendre une page HTML sans aimant : elle reste valide.
+
+    Verrou explicite : un filtre trop large (exiger un aimant) casserait
+    limetorrents, dont la fixture est une vraie réponse d'API.
+    """
+    result = QbitPluginsSource._to_result(QBIT_FIXTURE[0])
+    assert result is not None
+    assert result.magnet is None and result.info_hash is None
+    assert result.seeders == 1413
+
+
+def test_qbit_plugin_search_ne_remonte_aucune_ligne_de_diagnostic() -> None:
+    """Bout en bout : la ligne Jackett est écartée, le vrai torrent conservé."""
+
+    class _Client:
+        def search(self, query: str) -> list[dict[str, Any]]:  # noqa: ARG002
+            return [JACKETT_DIAGNOSTIC_ROW, *QBIT_FIXTURE]
+
+    from app.sources.base import SourceRegistry
+
+    registry = SourceRegistry([("qbit_plugins", "torrent")])
+    source = QbitPluginsSource(registry, _Client(), configured=True)  # type: ignore[arg-type]
+    results = source.search("the expanse s01")
+    titles = [result.title for result in results]
+    assert titles == ["Ubuntu 12 10 Server 64 Bit"], titles
+    assert not any("api key error" in title.lower() for title in titles)
