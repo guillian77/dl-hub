@@ -37,6 +37,10 @@ s'arrête uniquement sur un blocage technique qu'aucun agent ne peut résoudre.
   sortie brute dans la PR. Une preuve sans sortie de commande n'est pas une preuve.
 - **Un test qui passe sans le correctif n'est pas un test.** Toute correction de bug
   arrive avec un test qui échoue avant le correctif.
+- **Chaque correctif est tracé sur son issue.** Le développeur commente l'issue qu'il
+  traite (une ligne + SHA du commit) avant d'ouvrir ou de mettre à jour la PR. Une issue
+  ne se ferme qu'après le merge de la PR qui la traite. Aucun agent ne conserve de
+  mémoire d'un round à l'autre : sans ce commentaire, le retour du testeur est perdu.
 
 ## Définition de « terminé »
 
