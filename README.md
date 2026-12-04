@@ -3,7 +3,8 @@
 Service d'automatisation de recherche et de téléchargement (torrent + DDL) pour un
 homelab Unraid, piloté depuis un agent Discord.
 
-- Recherche unifiée : plugins qBittorrent, indexeurs Prowlarr, parseurs DDL maison.
+- Recherche unifiée : plugins qBittorrent, indexeurs Prowlarr, parseurs DDL
+  maison et deux sites torrent français (`cpasbien`, `oxtorrent`).
 - Routage automatique : aimant/.torrent → qBittorrent, lien direct → JDownloader.
 - Historique SQLite anti-doublon, mise à jour automatique des sources.
 
@@ -80,6 +81,26 @@ d'origine. Un résultat non enrichi garde `url` vide et `/api/grab` le refuse en
 JDownloader. Un parseur qui échoue est isolé : les autres sources répondent
 quand même et `/api/sources` le montre en `status: "error"`.
 
+## Sources torrent scrapées
+
+Deux sites torrent français sont interrogés directement, sans plugin
+qBittorrent ni navigateur headless. Tous deux exposent un **info-hash** ou un
+aimant utilisable par qBittorrent : aucun captcha, aucune page intermédiaire.
+
+| Source | Recherche | Catégories | Résultats | Aimant |
+|---|---|---|---|---|
+| `cpasbien` | `POST /` corps `torrentSearch=<q>` (302 vers `/recherche/<q>`) ; catégorie : `GET /recherche/<cat>/<q>` | `/category/series`, `films`, `musique`, `jeux-pc`, `ebooks` (slug repris dans `/recherche/<slug>/<q>`) | `a.titre[href^="/detail/"]`, taille `div.poid`, seeds `span.seed_ok`, leechs `div.down` | fiche : info-hash hex dans `href="/get_torrents/<40 hex>"`, aimant reconstruit |
+| `oxtorrent` | `GET /recherche/<q>` (`+` entre les mots) | préfixe `/recherche/{1080p,720p,films,series,films-french,films-vostfr}/<q>` | `a[href^="/torrent/"]`, colonnes taille/seeds/leechs | fiche : aimant complet (info-hash base32 + trackers) |
+
+Le champ `category` de `POST /api/search` choisit la catégorie quand la source
+la connaît ; une valeur inconnue est ignorée et la recherche reste générale.
+Le parseur ne lit que les six premières fiches, séquentiellement, pour
+récupérer l'info-hash ; les résultats suivants restent utilisables avec leur
+page. cpasbien répond `429` quand les requêtes s'enchaînent : les appels sont
+espacés d'une seconde et un `429` devient `status: "error"` avec un message
+lisible, sans jamais faire échouer `/api/search`. Chaque source se coupe avec
+`CPASBIEN_ENABLED=0` ou `OXTORRENT_ENABLED=0`.
+
 
 ## Maintenance automatique
 
@@ -127,6 +148,7 @@ défaut) :
 | `qbit_plugins` | `GET /api/v2/search/plugins` | 1 appel, pas de recherche |
 | `prowlarr` | `GET /api/v1/system/status` puis `/api/v1/health` | 2 appels |
 | chaque parseur DDL | `GET` de la page de recherche + parsing, **sans** lire de fiche | 1 requête |
+| `cpasbien` / `oxtorrent` | `POST`/`GET` de la page de recherche + parsing, **sans** lire de fiche | 1 requête |
 
 Trois verdicts, jamais confondus :
 
@@ -245,6 +267,8 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `JD_WATCH_STRICT` | `1` = refuser de démarrer si `JD_WATCH_DIR` n'est pas un vrai point de montage ; `0` = avertir et passer `/api/readyz` en `503` | `0` |
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
+| `CPASBIEN_ENABLED` | Active (`1`) ou coupe (`0`) la source torrent cpasbien | `1` |
+| `OXTORRENT_ENABLED` | Active (`1`) ou coupe (`0`) la source torrent oxtorrent | `1` |
 | `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
 | `MAINTENANCE_TOKEN` | Jeton exigé (`Authorization: Bearer`) sur `POST /api/maintenance/run` ; vide = endpoint désactivé (`404`) | vide |
 | `PLUGIN_SOURCES` | URL de fichiers `.py` de plugins, séparées par des virgules | dépôt officiel + dépôt communautaire (voir `app/config.py`) |

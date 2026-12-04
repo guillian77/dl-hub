@@ -52,6 +52,7 @@ mémorise les résultats (catalogue en mémoire) pour un `/api/grab` ultérieur.
 | `min_seeders` | `integer?` | non | tous | ignore les torrents sous ce seuil (sans effet sur le DDL) |
 | `max_size_gb` | `number?` | non | tous | ignore les résultats plus gros ; un résultat sans taille connue est écarté |
 | `lang` | `string?` — `fr` \| `en` | non | toutes | comparaison insensible à la casse |
+| `category` | `string?` | non | — | catégorie propre aux sources scrapées (`series`, `films`, `1080p`…) ; ignorée par les autres sources et si la valeur est inconnue |
 
 Modèle : `app.models.SearchRequest`.
 
@@ -123,14 +124,14 @@ répète l'état de chaque source au moment de la réponse (même contenu que
 |---|---|---|
 | `result_id` | `string` | identifiant stable, calculé (20 hex) ; à passer à `/api/grab` |
 | `title` | `string` | titre de la release |
-| `source` | `string` | `qbit_plugins`, `prowlarr`, `zone_telechargement`, `extreme_down`, `annuaire_telechargement` |
+| `source` | `string` | `qbit_plugins`, `prowlarr`, `cpasbien`, `oxtorrent`, `zone_telechargement`, `extreme_down`, `annuaire_telechargement` |
 | `kind` | `string` | `torrent` ou `ddl` |
 | `size` | `integer?` | octets (base 1024) |
 | `seeders` / `leechers` | `integer?` | `null` pour le DDL |
 | `quality` | `string?` | `1080p`, `web-dl`, `bluray`… déduite du titre |
 | `language` | `string?` | `fr`, `en`, ou `null` si indétectable |
 | `url` | `string` | torrent : aimant, `.torrent` ou page que le plugin sait résoudre ; DDL : **uniquement** un lien de téléchargement réel |
-| `page_url` | `string?` | DDL : URL de la fiche d'origine |
+| `page_url` | `string?` | DDL et sources scrapées : URL de la fiche d'origine |
 | `magnet` | `string?` | aimant quand la source en fournit un |
 | `info_hash` | `string?` | hex minuscule 40 caractères, normalisé (base32 et `urn:btih:` acceptés en entrée) |
 | `published_at` | `string?` | ISO 8601 (epoch converti pour qBittorrent, date française pour le DDL) |
@@ -158,6 +159,9 @@ répète l'état de chaque source au moment de la réponse (même contenu que
 
 Une source en erreur ne produit **jamais** de `5xx` : elle est ignorée, la
 réponse reste `200` et son état apparaît dans `sources` (`status: "error"`).
+C'est notamment le cas d'un site scrapé injoignable ou qui répond `429`
+(rate-limit) : `last_error` porte alors un message lisible et les autres
+sources répondent normalement.
 
 ---
 

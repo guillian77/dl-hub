@@ -35,8 +35,10 @@ L'utilisateur pilote le tout depuis le Discord Hermes, en langage naturel.
 1. **Mode** : à la demande uniquement pour la v1. La surveillance automatique des
    nouveautés (séries suivies) est hors périmètre, prévue en v2.
 2. **Interface** : Discord via Hermes. Aucune interface web propre en v1.
-3. **Sources** : plugins de recherche qBittorrent **et** indexeurs Prowlarr.
-   Les deux sont interrogés, les résultats fusionnés.
+3. **Sources** : plugins de recherche qBittorrent, indexeurs Prowlarr **et**
+   deux sites torrent français scrapés (`cpasbien`, `oxtorrent`) qui exposent
+   un info-hash, donc un aimant consommable directement par qBittorrent.
+   Toutes les sources activées sont interrogées, les résultats fusionnés.
 4. **Sites DDL** : parseurs écrits sur mesure par J.A.R.V.I.S., pour les sites de
    l'utilisateur et pour d'autres sites DDL connus. Liste élargie au-delà de la liste
    initiale, sous réserve de test de vivacité.
@@ -105,6 +107,9 @@ Composants de dl-hub :
 - **Sources** : un adaptateur par source, interface commune `search(query, filters) -> [Result]`.
   - `QbitPluginsSource` : appelle l'API de recherche qBittorrent (couvre les plugins installés).
   - `ProwlarrSource` : appelle l'API Prowlarr.
+  - `ScrapedTorrentSource` : un parseur par site torrent français
+    (`CpasbienSource`, `OxtorrentSource`), page de recherche puis fiches
+    bornées pour l'info-hash ; un `429` est un statut d'erreur par source.
   - `DdlSource` : un parseur par site, enregistré dans un registre.
 - **Result** (normalisé) : `title, source, kind (torrent|ddl), size, seeders, leechers,
   quality, language, url, magnet, published_at`.
@@ -117,7 +122,7 @@ Composants de dl-hub :
 - **Santé** : `GET /health` → état par source, alimenté par les tests de vivacité.
 
 Contrat d'API de dl-hub :
-- `POST /search` `{query, kind?, min_seeders?, max_size_gb?, lang?}` → liste de résultats.
+- `POST /search` `{query, kind?, min_seeders?, max_size_gb?, lang?, category?}` → liste de résultats.
 - `POST /grab` `{result_id, target?}` → ajout au downloader, retourne l'identifiant.
 - `GET /history?limit=30` → derniers téléchargements.
 - `GET /sources` → état des sources.
