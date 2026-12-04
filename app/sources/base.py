@@ -29,6 +29,10 @@ class ProbeResult:
     status: str
     latency_ms: int
     message: Optional[str] = None
+    # Nombre de résultats produits par la recherche de référence, quand la
+    # sonde en fait une. ``None`` : sonde qui ne compte pas (liste de plugins,
+    # /health d'un indexeur) et que le seuil de vivacité ne juge donc pas.
+    result_count: Optional[int] = None
 
 
 def classify_probe_error(exc: BaseException) -> tuple[str, str]:

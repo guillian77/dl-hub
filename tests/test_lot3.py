@@ -956,3 +956,102 @@ def test_maintenance_run_plugins_sans_qbittorrent(tmp_path: Path) -> None:
         response = client.post("/maintenance/run?job=plugins", headers=AUTH)
         assert response.status_code == 200
         assert response.json()["status"] == "disabled"
+
+
+# ---------------------------------------------------------------------------
+# Issue #39 : une recherche de référence muette ne peut pas rester « ok »
+# ---------------------------------------------------------------------------
+
+
+class _ProbeStub(BaseSource):
+    """Source dont la sonde rend un nombre de résultats connu, hors réseau."""
+
+    def __init__(self, registry: SourceRegistry, count: Optional[int], *, name: str = "stub") -> None:
+        super().__init__(registry)
+        self.name = name
+        self._count = count
+        registry.get(name).configured = True
+
+    def _search(self, query: str, filters: dict[str, Any]) -> list[Any]:  # noqa: ARG002
+        return []
+
+    def probe(self, query: str = "matrix", timeout: Optional[float] = None) -> ProbeResult:  # noqa: ARG002
+        assert self._count is not None
+        return ProbeResult("ok", 12, f"{self._count} résultat(s) pour {query!r}", result_count=self._count)
+
+
+def test_liveness_marque_degradee_une_recherche_de_reference_vide() -> None:
+    """Le parseur répond 200 mais ne rend rien sur la requête de référence."""
+    registry = SourceRegistry([("muette", "ddl")])
+    source = _ProbeStub(registry, 0, name="muette")
+    source.state.status = "unknown"
+    report = LivenessChecker([source], query="the expanse", timeout=1.0).run()
+
+    state = registry.get("muette")
+    assert state.status == "degraded", state.as_dict()
+    assert state.last_result_count == 0
+    assert "the expanse" in (state.last_error or "")
+    assert report["counts"]["degraded"] == 1
+    assert report["counts"]["ok"] == 0
+
+
+def test_liveness_applique_un_seuil_configurable() -> None:
+    """Le seuil par défaut (1) suffit ; un seuil explicite plus haut s'applique."""
+    registry = SourceRegistry([("un_resultat", "ddl")])
+    source = _ProbeStub(registry, 1, name="un_resultat")
+
+    report = LivenessChecker([source], query="matrix", timeout=1.0, min_results=1).run()
+    assert registry.get("un_resultat").status == "ok", report
+
+    registry = SourceRegistry([("un_resultat", "ddl")])
+    source = _ProbeStub(registry, 1, name="un_resultat")
+    report = LivenessChecker([source], query="matrix", timeout=1.0, min_results=3).run()
+    state = registry.get("un_resultat")
+    assert state.status == "degraded", state.as_dict()
+    assert "3" in (state.last_error or ""), state.last_error
+
+
+def test_liveness_enregistre_le_nombre_de_resultats_de_reference() -> None:
+    registry = SourceRegistry([("sept", "ddl")])
+    source = _ProbeStub(registry, 7, name="sept")
+    report = LivenessChecker([source], query="matrix", timeout=1.0).run()
+    assert registry.get("sept").status == "ok", report
+    assert registry.get("sept").last_result_count == 7
+
+
+def test_seuil_de_reference_lu_dans_environnement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LIVENESS_MIN_RESULTS", raising=False)
+    assert Settings.from_env().probe_min_results == 1
+    monkeypatch.setenv("LIVENESS_MIN_RESULTS", "3")
+    assert Settings.from_env().probe_min_results == 3
+
+
+def test_probe_ddl_expose_le_nombre_de_resultats() -> None:
+    """Le verdict de vivacité porte le compte, pour que le seuil s'applique."""
+    registry = SourceRegistry([("ddl_empty", "ddl")])
+    source = _EmptySearchDdl(registry)
+    probe = source.probe(query="matrix", timeout=1.0)
+    assert probe.status == "degraded"
+    assert probe.result_count == 0
+    source.close()
+
+
+def test_liveness_degrade_un_parseur_ddl_qui_ne_rend_rien() -> None:
+    """Test de non-régression de l'issue #39, au niveau de la passe.
+
+    Le site répond 200 avec une page valide, mais le parseur n'en extrait rien
+    sur la requête de référence : ce n'est pas « aucun résultat », c'est un
+    parseur cassé, donc ``degraded`` avec un message qui nomme la requête.
+    """
+    registry = SourceRegistry([("ddl_empty", "ddl")])
+    source = _EmptySearchDdl(registry)
+    source.state.status = "unknown"
+    report = LivenessChecker([source], query="the expanse", timeout=1.0).run()
+
+    state = registry.get("ddl_empty")
+    assert state.status == "degraded", state.as_dict()
+    assert state.last_result_count == 0
+    assert "the expanse" in (state.last_error or "")
+    assert "0 résultat" in (state.last_error or "")
+    assert report["counts"]["degraded"] == 1
+    source.close()
