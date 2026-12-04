@@ -287,3 +287,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
 app = create_app()
 
+
+def main() -> None:
+    """Point d'entrée ``python -m app.main`` : honore ``PORT`` et ``HOST``."""
+    import uvicorn
+
+    settings = Settings.from_env()
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
+
+
+if __name__ == "__main__":
+    main()

@@ -32,6 +32,7 @@ class Settings:
     category: str
     http_timeout: float = 10.0
     search_timeout: float = 20.0
+    host: str = "0.0.0.0"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -49,6 +50,7 @@ class Settings:
             port=int(_env("PORT", default="8089")),
             savepath=_env("QBIT_SAVEPATH", default=""),
             category=_env("QBIT_CATEGORY", default="dl-hub"),
+            host=_env("HOST", default="0.0.0.0"),
         )
 
     @property

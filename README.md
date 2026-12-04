@@ -30,6 +30,7 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `QBIT_SAVEPATH` | Dossier d'enregistrement passé à qBittorrent | vide (défaut qBittorrent) |
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
 | `PORT` | Port d'écoute HTTP | `8089` |
+| `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
 
 ## Lancement local
 
@@ -41,9 +42,14 @@ pip install -r requirements.txt
 export QBIT_URL=http://127.0.0.1:8080 QBIT_USER=admin QBIT_PASS=...
 export PROWLARR_URL=http://127.0.0.1:9696 PROWLARR_API_KEY=...
 export DLHUB_DB_PATH=./dlhub.db
+export PORT=8089
 
-uvicorn app.main:app --host 0.0.0.0 --port 8089
+python -m app.main
 ```
+
+`python -m app.main` lance uvicorn en honorant `PORT` et `HOST`. Le lancement
+`uvicorn app.main:app --host 0.0.0.0 --port 8089` reste possible, mais le port y
+est alors codé en dur et `PORT` est ignoré.
 
 ## API
 
