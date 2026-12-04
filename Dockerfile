@@ -61,12 +61,15 @@ EXPOSE 8089
 VOLUME ["/data"]
 
 # L'application est interrogée sur 127.0.0.1 : le HEALTHCHECK ne dépend pas de
-# l'adresse d'écoute publiée. Le jeton de maintenance n'est pas nécessaire,
-# /health est public et ne fait que lire un état déjà calculé.
+# l'adresse d'écoute publiée. /readyz répond 503 dès qu'une source configurée
+# est en erreur ou que le dossier de veille n'est pas monté : `curl -f` rend
+# alors le conteneur "unhealthy". /health reste un rapport 200 lisible.
+# Le jeton de maintenance n'est pas nécessaire : les deux routes sont publiques
+# et ne font que lire un état déjà calculé.
 # Forme shell assumée : seul moyen d'honorer ${PORT} dans l'URL de sonde.
 # hadolint ignore=DL3025
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:${PORT:-8089}/health" || exit 1
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8089}/readyz" >/dev/null || exit 1
 
 # Forme exec : le PID 1 est l'entrypoint, qui termine par `exec gosu ... "$@"`.
 # Le CMD devient donc uvicorn lui-même : SIGTERM envoyé par `docker stop` est

@@ -12,7 +12,8 @@ Le contrat vérifié :
   échouer le test, en ajouter une sans la documenter aussi ;
 - le port 8089 est le même dans le Dockerfile, le template, le compose et le
   défaut de ``Settings`` ;
-- le HEALTHCHECK interroge ``/health`` sur le port du code ;
+- le HEALTHCHECK interroge la sonde ``/readyz`` (503 si dégradé) sur le port
+  du code, pas ``/health`` qui reste un rapport 200 ;
 - le dossier de veille JDownloader et la base sont montés en écriture.
 """
 
@@ -52,6 +53,7 @@ EXPECTED_VARIABLES = {
     "JD_WATCH_DIR",
     "MAINTENANCE_TOKEN",
     "PLUGIN_SOURCES",
+    "JD_WATCH_STRICT",
 }
 
 # Consommées par l'entrypoint (identité du conteneur), pas par Settings.
@@ -186,19 +188,23 @@ def test_port_par_defaut_du_code(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings.from_env().port == PORT
 
 
-def test_healthcheck_interroge_health() -> None:
+def test_healthcheck_interroge_la_sonde_de_disponibilite() -> None:
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     block = re.search(r"^HEALTHCHECK[^\n]*\\\n(?:\s+.*\\\n)*\s+.*$", dockerfile, re.MULTILINE)
     assert block is not None, "aucun HEALTHCHECK dans le Dockerfile"
     instruction = block.group(0)
-    assert "/health" in instruction
+    # /readyz répond 503 quand une source critique est en erreur : curl -f
+    # rend alors le conteneur "unhealthy". /health reste un rapport 200.
+    assert "/readyz" in instruction
+    assert "/health" not in instruction
     assert str(PORT) in instruction
     assert "--start-period" in instruction
     # curl est installé dans l'image, sinon le healthcheck échoue en boucle.
     assert re.search(r"apt-get install[^\n]*curl", dockerfile)
     # Le compose ne doit pas contredire le healthcheck de l'image.
     compose = COMPOSE.read_text(encoding="utf-8")
-    assert "/health" in compose
+    assert "/readyz" in compose
+    assert "/health" not in compose
 
 
 def test_volumes_ecriture_base_et_dossier_de_veille() -> None:

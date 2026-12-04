@@ -2,7 +2,7 @@
 #
 #   cp docker-compose.yml docker-compose.override.yml   # ou éditer directement
 #   docker compose up -d --build
-#   curl -s http://localhost:8089/health
+#   curl -s http://localhost:8089/readyz
 #
 # Les valeurs viennent du fichier .env du même dossier (compose le lit
 # automatiquement) ou de l'environnement du shell. Aucune valeur réelle n'est
@@ -24,6 +24,7 @@ services:
       PORT: "8089"
       DLHUB_DB_PATH: "/data/dlhub.db"
       JD_WATCH_DIR: "/watch"
+      JD_WATCH_STRICT: "${JD_WATCH_STRICT:-0}"
       QBIT_URL: "${QBIT_URL:-}"
       QBIT_USER: "${QBIT_USER:-}"
       QBIT_PASS: "${QBIT_PASS:-}"
@@ -37,7 +38,9 @@ services:
       # Dossier FolderWatch de JDownloader : monté en écriture.
       - "${JD_WATCH_DIR_HOST:-./jdownloader-watch}:/watch"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8089/health"]
+      # /readyz passe en 503 si une source configurée est en erreur ou si
+      # /watch n'est pas un point de montage (voir docs/INSTALL.md §3).
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8089/readyz"]
       interval: 30s
       timeout: 5s
       start_period: 20s

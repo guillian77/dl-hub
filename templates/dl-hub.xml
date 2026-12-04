@@ -41,6 +41,7 @@
   <Config Name="Clé API Prowlarr" Target="PROWLARR_API_KEY" Default="" Mode="" Description="Clé d'API Prowlarr (Settings > General)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 
   <Config Name="Dossier surveillé (conteneur)" Target="JD_WATCH_DIR" Default="/watch" Mode="" Description="Chemin interne du FolderWatch JDownloader. Doit correspondre au montage /watch." Type="Variable" Display="advanced" Required="false" Mask="false">/watch</Config>
+  <Config Name="Veille stricte" Target="JD_WATCH_STRICT" Default="0" Mode="" Description="1 = refuser de démarrer si JD_WATCH_DIR n'est pas un vrai point de montage. 0 = avertir et laisser /readyz passer en 503 (healthcheck unhealthy)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
   <Config Name="Jeton de maintenance" Target="MAINTENANCE_TOKEN" Default="" Mode="" Description="Jeton Bearer exigé sur POST /maintenance/run. Vide = endpoint désactivé (404)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Sources de plugins" Target="PLUGIN_SOURCES" Default="" Mode="" Description="URL de fichiers .py de plugins qBittorrent, séparées par des virgules. Vide = liste par défaut du code." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 </Container>

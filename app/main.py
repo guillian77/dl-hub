@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import threading
 from collections import OrderedDict
@@ -12,6 +13,7 @@ from typing import Any, Optional
 from urllib.parse import unquote, urlparse
 
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from app.clients.jdownloader import (
     JDownloaderClient,
@@ -21,6 +23,7 @@ from app.clients.jdownloader import (
 from app.clients.prowlarr import ProwlarrClient
 from app.clients.qbittorrent import QbitClient
 from app.config import Settings
+from app.health import watch_dir_problem
 from app.history import DuplicateDownload, History
 from app.maintenance.liveness import LivenessChecker
 from app.maintenance.plugins import PluginRefresher
@@ -43,6 +46,8 @@ from app.sources.prowlarr import ProwlarrSource
 from app.sources.qbit_plugins import QbitPluginsSource
 
 MAX_CATALOG = 1000
+
+logger = logging.getLogger("dlhub")
 
 
 def _relevance(query: str, title: str) -> float:
@@ -155,6 +160,12 @@ def _maintenance_token_ok(authorization: Optional[str], expected: str) -> bool:
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     settings = settings or Settings.from_env()
+    # Signalé aussi par l'entrypoint dans le conteneur ; ici pour un lancement
+    # direct (python -m app.main) et pour garder la trace dans les logs.
+    if settings.ddl_enabled:
+        watch_problem = watch_dir_problem(settings.jd_watch_dir)
+        if watch_problem:
+            logger.warning("%s", watch_problem)
     ddl_names = [(source.name, "ddl") for source in DDL_SOURCES] if settings.ddl_enabled else []
     registry = SourceRegistry(
         [("qbit_plugins", "torrent"), ("prowlarr", "torrent"), *ddl_names]
@@ -269,6 +280,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, Any]:
+        """Rapport d'état complet, toujours en HTTP 200 (compatibilité).
+
+        Les clients existants (README, cron) lisent ``status`` et ``sources``
+        dans le corps : les faire dépendre d'un code 503 les casserait. La
+        sonde Docker utilise ``/readyz``.
+        """
         states = {state.name: state.as_dict() for state in registry.all()}
         configured = [s for s in registry.all() if s.configured]
         degraded = any(s.status in ("error", "degraded") for s in configured)
@@ -278,6 +295,38 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "sources": states,
             "maintenance": scheduler.status() if scheduler is not None else {"enabled": False},
         }
+
+    @app.get("/readyz")
+    def readyz() -> JSONResponse:
+        """Sonde de disponibilité : 503 dès qu'une dépendance critique manque.
+
+        Deux causes de ``not-ready`` :
+
+        - une source configurée est en ``error`` ou ``degraded`` (qBittorrent
+          ou Prowlarr injoignable, recherche cassée) ;
+        - le dossier de veille JDownloader est configuré, le DDL est actif, et
+          ce n'est pas un vrai point de montage : les ``.crawljob`` seraient
+          écrits dans la couche éphémère puis perdus.
+
+        Une source configurée mais jamais sondée (``unknown``) ne bloque pas :
+        le premier démarrage doit rester possible. C'est cette route que le
+        HEALTHCHECK de l'image interroge.
+        """
+        problems: list[str] = []
+        for state in registry.all():
+            if state.configured and state.status in ("error", "degraded"):
+                problems.append(f"source {state.name}: {state.status}")
+        if settings.ddl_enabled:
+            problem = watch_dir_problem(settings.jd_watch_dir)
+            if problem:
+                problems.append(problem)
+        body: dict[str, Any] = {
+            "status": "ready" if not problems else "not-ready",
+            "version": "0.3.0",
+            "problems": problems,
+            "sources": {state.name: state.as_dict() for state in registry.all()},
+        }
+        return JSONResponse(body, status_code=200 if not problems else 503)
 
     @app.get("/sources")
     def list_sources() -> dict[str, Any]:
