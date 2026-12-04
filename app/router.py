@@ -2,17 +2,58 @@
 
 from __future__ import annotations
 
+import html
+import logging
+import re
 from pathlib import Path
 from urllib.parse import urlparse
-from typing import Any, Optional
+from typing import Any, Callable, Optional
+
+import httpx
 
 from app.clients.jdownloader import JDownloaderClient, JDownloaderNotConsumed
-from app.clients.qbittorrent import QbitClient
-from app.models import Result
+from app.clients.qbittorrent import QbitClient, QbitError, QbitNothingAdded
+from app.models import Result, info_hash_from_magnet
+
+logger = logging.getLogger(__name__)
+
+# Limetorrents (et d'autres trackers) refusent l'agent HTTP par défaut de
+# httpx ; la page du résultat reste publique avec un agent de navigateur.
+_BROWSER_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+_MAGNET_LINK = re.compile(r"magnet:\?[^\s\"'<>]+", re.IGNORECASE)
 
 
 class RouteError(RuntimeError):
     """Le résultat ne peut pas être routé vers un downloader."""
+
+
+def extract_magnet(page: str) -> Optional[str]:
+    """Extrait le premier aimant valide (info-hash btih) d'une page HTML.
+
+    Les liens sont souvent encodés en HTML (``&amp;``) : on décode les entités
+    avant de valider, sinon qBittorrent reçoit des paramètres ``amp;dn``.
+    """
+    for raw in _MAGNET_LINK.findall(page or ""):
+        magnet = html.unescape(raw).strip()
+        if info_hash_from_magnet(magnet):
+            return magnet
+    return None
+
+
+def fetch_result_page(url: str, *, timeout: float = 10.0) -> str:
+    """Récupère la page d'un résultat de plugin, avec délai borné."""
+    response = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=True,
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    if response.status_code != 200:
+        raise RouteError(f"page du résultat: HTTP {response.status_code}")
+    return response.text
 
 
 class TorrentRouter:
@@ -24,10 +65,14 @@ class TorrentRouter:
         *,
         savepath: str = "",
         category: str = "dl-hub",
+        page_fetcher: Optional[Callable[[str], str]] = None,
+        page_timeout: float = 10.0,
     ) -> None:
         self._client = client
         self.savepath = savepath
         self.category = category
+        self._page_fetcher = page_fetcher
+        self._page_timeout = page_timeout
 
     def grab(self, result: Result) -> dict[str, str]:
         if result.kind != "torrent":
@@ -57,12 +102,26 @@ class TorrentRouter:
         #    puis on applique catégorie/dossier (l'endpoint ne les accepte
         #    pas) et on rend les valeurs réellement constatées.
         if result.source == "qbit_plugins" and result.engine:
-            torrent = self._client.download_torrent(
-                url,
-                result.engine,
-                savepath=self.savepath or None,
-                category=self.category or None,
-            )
+            try:
+                torrent = self._client.download_torrent(
+                    url,
+                    result.engine,
+                    savepath=self.savepath or None,
+                    category=self.category or None,
+                )
+            except QbitNothingAdded as exc:
+                # Le plugin n'a rien ajouté (page HTML « résolue » en vain).
+                # Repli : l'aimant figure presque toujours dans la page.
+                magnet = self._magnet_from_page(url, exc)
+                logger.warning(
+                    "downloadTorrent sans ajout pour %s : repli aimant (%s)",
+                    url,
+                    magnet[:60] if magnet else "aucun aimant",
+                )
+                torrent = self._client.add_torrent(
+                    magnet, savepath=self.savepath, category=self.category
+                )
+                return self._response(magnet, torrent)
             return self._response(url, torrent)
 
         # 4) Tout le reste est refusé explicitement : jamais d'envoi silencieux
@@ -71,6 +130,25 @@ class TorrentRouter:
             "URL non routable : ni magnet:, ni .torrent, ni rattachée à un "
             f"plugin qBittorrent connu (source={result.source}, url={url})"
         )
+
+    def _magnet_from_page(self, url: str, cause: QbitNothingAdded) -> str:
+        """Repli #40 : aimant de la page du résultat, ou échec explicite."""
+        fetcher = self._page_fetcher
+        try:
+            if fetcher is None:
+                page = fetch_result_page(url, timeout=self._page_timeout)
+            else:
+                page = fetcher(url)
+        except Exception as exc:  # noqa: BLE001 - toute panne devient un échec clair
+            raise QbitError(
+                f"{cause} ; repli aimant impossible: page {url} illisible ({exc})"
+            ) from cause
+        magnet = extract_magnet(page)
+        if not magnet:
+            raise QbitError(
+                f"{cause} ; repli aimant impossible: aucun aimant sur {url}"
+            ) from cause
+        return magnet
 
     def _response(self, url: str, torrent: Optional[dict[str, Any]] = None) -> dict[str, str]:
         return {
