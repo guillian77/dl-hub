@@ -140,6 +140,8 @@ def _settings(tmp_path: Path):
         http_timeout=5.0,
         search_timeout=5.0,
         grab_timeout=0.5,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
     )
 
 

@@ -278,6 +278,10 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "http_timeout": 5.0,
         "search_timeout": 10.0,
         "grab_timeout": 0.5,
+        # Les sources torrent scrapées sont désactivées dans ces tests : ils
+        # vérifient le socle qBittorrent/Prowlarr sans aucun accès réseau.
+        "cpasbien_enabled": False,
+        "oxtorrent_enabled": False,
     }
     values.update(overrides)
     return Settings(**values)

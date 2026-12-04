@@ -141,7 +141,12 @@ def test_source_cassee_isolee_et_visible_dans_sources(monkeypatch) -> None:
 
     monkeypatch.setattr(main_module, "DDL_SOURCES", (GoodDdl, BrokenDdl))
     settings = replace(
-        Settings.from_env(), db_path=":memory:", ddl_enabled=True, jd_watch_dir=""
+        Settings.from_env(),
+        db_path=":memory:",
+        ddl_enabled=True,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
+        jd_watch_dir="",
     )
     client = TestClient(create_app(settings))
     response = client.post("/search", json={"query": "matrix"})
@@ -236,6 +241,8 @@ def _app_with_jd(tmp_path: Path, *, consume: bool, timeout: float = 1.0):
         Settings.from_env(),
         db_path=str(tmp_path / "history.db"),
         ddl_enabled=False,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
         jd_watch_dir=str(tmp_path),
         jd_consume_timeout=timeout,
     )
@@ -353,6 +360,8 @@ def test_grab_resultat_ddl_recherche(tmp_path: Path, monkeypatch) -> None:
             Settings.from_env(),
             db_path=str(tmp_path / "history.db"),
             ddl_enabled=True,
+            cpasbien_enabled=False,
+            oxtorrent_enabled=False,
             jd_watch_dir=str(tmp_path),
             jd_consume_timeout=1.0,
         )
@@ -484,6 +493,8 @@ def test_resultat_ddl_sans_lien_reel_refuse_au_grab(tmp_path: Path, monkeypatch)
         Settings.from_env(),
         db_path=str(tmp_path / "history.db"),
         ddl_enabled=True,
+        cpasbien_enabled=False,
+        oxtorrent_enabled=False,
         jd_watch_dir=str(tmp_path),
         jd_consume_timeout=1.0,
     )

@@ -43,6 +43,8 @@ from app.sources.base import SourceRegistry
 from app.sources.ddl import DDL_SOURCES
 from app.sources.ddl.base import is_ddl_page_url
 from app.sources.prowlarr import ProwlarrSource
+from app.sources.cpasbien import CpasbienSource
+from app.sources.oxtorrent import OxtorrentSource
 from app.sources.qbit_plugins import QbitPluginsSource
 from app.web import create_web_router
 
@@ -172,8 +174,16 @@ def create_app(
         if watch_problem:
             logger.warning("%s", watch_problem)
     ddl_names = [(source.name, "ddl") for source in DDL_SOURCES] if settings.ddl_enabled else []
+    scraped_names = [
+        (name, "torrent")
+        for name, enabled in (
+            ("cpasbien", settings.cpasbien_enabled),
+            ("oxtorrent", settings.oxtorrent_enabled),
+        )
+        if enabled
+    ]
     registry = SourceRegistry(
-        [("qbit_plugins", "torrent"), ("prowlarr", "torrent"), *ddl_names]
+        [("qbit_plugins", "torrent"), ("prowlarr", "torrent"), *scraped_names, *ddl_names]
     )
     history = History(settings.db_path)
 
@@ -199,6 +209,10 @@ def create_app(
         QbitPluginsSource(registry, qbit_client, configured=settings.qbit_configured),
         ProwlarrSource(registry, prowlarr_client, configured=settings.prowlarr_configured),
     ]
+    if settings.cpasbien_enabled:
+        sources.append(CpasbienSource(registry, configured=True))
+    if settings.oxtorrent_enabled:
+        sources.append(OxtorrentSource(registry, configured=True))
     if settings.ddl_enabled:
         sources.extend(source_cls(registry, configured=True) for source_cls in DDL_SOURCES)
     for source in sources:

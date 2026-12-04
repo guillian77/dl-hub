@@ -33,6 +33,8 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "search_timeout": 2.0,
         "grab_timeout": 0.5,
         "jd_watch_dir": "",
+        "cpasbien_enabled": False,
+        "oxtorrent_enabled": False,
         "maintenance_enabled": False,
     }
     values.update(overrides)

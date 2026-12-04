@@ -1,0 +1,664 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="fr" lang="fr">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+<title>stranger+things - OxTorrent.co</title>
+<meta name="description" content="OxTorrent - Téléchargement de Films, Séries, Musiques, Logiciels, Jeux, Ebooks" />
+<meta name="keywords" content="oxtorrent, telecharger, telechargement, download, free, torrent, torrente, torrents, series, films, dvdrip, bdrip, xvid, divx, x264, gratuit, gratuitement, exclue, exclus, french, truefrench, logiciels, jeux, musique, album, mangas, ebook, spectacle, francais, bluray, 1080p, 720p, vostfr, vfstfr, dvdscr, mp3" />
+<meta http-equiv="Content-Language" content="fr-fr" />
+<link rel="shortcut icon" type="image/ico" href="/favicon.ico" />
+<link href="/static/css/style.css" rel="stylesheet">
+<link href="/static/css/bootstrap.css" rel="stylesheet">
+<script type="text/javascript" src="/static/js/jquery.min.js"></script>
+<script type="text/javascript" src="/static/js/bootstrap.min.js"></script>
+<link href="/static/css/font-awesome.min.css" rel="stylesheet">
+
+<style>
+.listing-torrent{overflow: hidden;}
+.listing-detail{overflow: hidden;}
+.main-wrap{float: left;width: 74%;}
+.base-block{width: 100%}
+.block-detail{width: 100%}
+.bloc-torrent{position: relative;margin-left: 0;float: right;}
+.table{width: 100%}
+.torent-nav{display: none}
+#trier{margin: 0}
+@media (max-width: 767px) {
+    #conteneur{width: 100%;}
+    #header{width: 100%;}
+    #contenu{width: 100%}
+    #ariane{width: 100%;height: auto;margin-top: 5px}
+    .main-wrap{width: 100%;}
+    .bloc-torrent{width: 100%}
+    .block-detail{height: auto}
+    #header .torent-nav{display: block;background: 0 0;margin: 0;min-height: auto;}
+    #header .torent-nav li{width: 100%;display: block;float: none;text-align: center;}
+    #menu{display: none}
+    .torent-nav .navbar-collapse{width: 100%;background: #393939;}
+    .navbar-default .navbar-nav>li>a{color: #b3b3b3}
+    .col-md-4{width: 100%;}
+    .col-md-offset-2{margin-left: 0}
+    .col-md-4 .dropdown{float: left;}
+    .cover{margin: 11px 0 11px 0;width: 50%;}
+    .listing-torrent{padding: 1px 7px 7px;}
+    .listing-detail {padding: 1px 7px;}
+    #torrentsimage img {display: block;margin: 0 auto 5px auto;float: none;}
+    #torrentsdesc p{word-break: break-all;}
+    .table td{word-break: break-all!important;}
+    .container{padding-top: 25px}
+}
+</style>
+</head>
+<body>
+    <div id="conteneur">
+        <div id="header">
+            <h1><a href="/" id="logo"><img src="/static/img/logo.png" alt="oxtorrent"></a></h1>
+            <form class="form" method="POST" action="/search_torrent">
+                <div class="recherche">
+                    <input type="text" name="torrentSearch" placeholder="Recherche..." value="stranger+things" maxlength="49" required="">
+                    <button type="submit"><i class="fa fa-search "></i>
+                    </button>
+                </div>
+            </form>
+            <button type="button" class="navbar-toggle" data-toggle="collapse" data-target=".navbar-collapse" style="z-index:99;color:#dedede;background:#2e2e2e;font-size:20px;float: left;margin: 0;padding: 0 15px;">
+            <i class="fa fa-bars"></i>
+            </button>
+            <div class="container">
+                <div id="menu">
+                    <ul class="arbo">
+                        <li><a href="/" title="Accéder à l'accueil"><i class="fa fa-home" style="font-size:18px"></i></a>
+                        </li>
+                        <li> <a href="/torrents/films" title="Accéder aux Films">Films</a>
+                        </li>
+                        <li> <a href="/torrents/series" title="Accéder aux Séries">Séries</a>
+                        </li>
+                        <li> <a href="/torrents/musique" title="Accéder aux Musiques">Musique</a>
+                        </li>
+                        <li> <a href="/torrents/ebook" title="Accéder aux Ebooks">Ebook</a>
+                        </li>
+                        <li> <a href="/torrents/logiciels" title="Accéder aux Logiciels">Logiciels</a>
+                        </li>
+                        <li> <a href="/torrents/jeux-pc" title="Accéder aux Jeux">Jeux PC</a>
+                        </li>
+                        <li> <a href="/torrents/jeux-consoles" title="Accéder aux Jeux">Jeux Consoles</a>
+                        </li>
+                        <li> <a href="/top" title="Accéder aux top 100">Top 100</a>
+                        </li>
+                    </ul>
+                </div>
+                <nav class="navbar navbar-default torent-nav" style="border:0;">
+                    <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
+                        <ul class="nav navbar-nav">
+                            <li> <a href="/torrents/films" title="Accéder aux Films">Films</a>
+                            </li>
+                            <li> <a href="/torrents/series" title="Accéder aux Séries">Séries</a>
+                            </li>
+                            <li> <a href="/torrents/musique" title="Accéder aux Musiques">Musique</a>
+                            </li>
+                            <li> <a href="/torrents/ebook" title="Accéder aux Ebooks">Ebook</a>
+                            </li>
+                            <li> <a href="/torrents/logiciels" title="Accéder aux Logiciels">Logiciels</a>
+                            </li>
+                            <li> <a href="/torrents/jeux-pc" title="Accéder aux Jeux">Jeux PC</a>
+                            </li>
+                            <li> <a href="/torrents/jeux-consoles" title="Accéder aux Jeux">Jeux Consoles</a>
+                            </li>
+                            <li> <a href="/top" title="Accéder aux top 100">Top 100</a>
+                            </li>
+                        </ul>
+                    </div>
+                </nav>
+
+                
+<div id="ariane">
+<a href="/" title="Accueil">Accueil</a> › Recherche › <a href="">stranger+things</a>
+</div>
+
+                <div id="contenu">
+                    
+<div class="listing-torrent">
+    <<div class="main-wrap">
+    <h2 style="margin-bottom:14px;"><i class="fa fa-search"></i> <a href="/top">Recherche</a></h2>
+    <div style="border:1px solid #c3c3c3; background:#f6f6f6; width:100%; margin-bottom:14px; border-radius:4px; padding:15px">
+        <fieldset>
+        <legend>Filtres <small><i class="fa fa-check colorChecked"></i> <a href="/recherche/stranger-things" style="font-weight:bold">Tout afficher</a></small> </legend>
+        <div class="row">
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/films/stranger-things">Films</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/1080p/stranger-things">Films BluRay 1080p</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/series/stranger-things">Séries TV</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/musique/stranger-things">Musiques</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/films-french/stranger-things">Films FRENCH</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/720p/stranger-things">Films BluRay 720p</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/series-francaise/stranger-things">Séries TV FRENCH</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/logiciels/stranger-things">Logiciels</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/films-vostfr/stranger-things">Films VOSTFR</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/films-dvdrip-x264/stranger-things">Films DVDRIP .x264</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/series-vostfr/stranger-things">Séries TV VOSTFR</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/jeux-pc/stranger-things">Jeux PC</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/films-dvdrip/stranger-things">Films DVDRIP .avi</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/spectacles/stranger-things">Spectacles</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/ebook/stranger-things">Ebooks</a>
+        </div>
+        <div class="col-xs-6 col-md-4 col-lg-3">
+        <i class="fa fa-square-o colorChecked"></i> <a href="/recherche/jeux-consoles/stranger-things">Jeux consoles</a>
+        </div>
+        </div>
+        </fieldset>
+    </div>
+    <table class="table table-hover">
+        <tbody>
+            <tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60414/stranger-things-s03e07-french-hdtv" title="Stranger Things S03E07 FRENCH HDTV en Torrent">Stranger Things S03E07 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">450.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">642</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">202</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93883/stranger-things-s04e05-french-hdtv" title="Stranger Things S04E05 FRENCH HDTV en Torrent">Stranger Things S04E05 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">538.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">19</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">1</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60405/stranger-things-s03e06-vostfr-hdtv" title="Stranger Things S03E06 VOSTFR HDTV en Torrent">Stranger Things S03E06 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.9 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93879/stranger-things-s04e01-french-hdtv" title="Stranger Things S04E01 FRENCH HDTV en Torrent">Stranger Things S04E01 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">715.3 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">26</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">3</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24485/stranger-things-s01e01-french-hdtv" title="Stranger Things S01E01 FRENCH HDTV en Torrent">Stranger Things S01E01 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">398.3 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">97</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">5</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24484/stranger-things-s01e02-french-hdtv" title="Stranger Things S01E02 FRENCH HDTV en Torrent">Stranger Things S01E02 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">444.0 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">52</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">7</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24482/stranger-things-s01e03-french-hdtv" title="Stranger Things S01E03 FRENCH HDTV en Torrent">Stranger Things S01E03 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">433.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">94</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">7</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24481/stranger-things-s01e04-french-hdtv" title="Stranger Things S01E04 FRENCH HDTV en Torrent">Stranger Things S01E04 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">421.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">44</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">6</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24480/stranger-things-s01e05-french-hdtv" title="Stranger Things S01E05 FRENCH HDTV en Torrent">Stranger Things S01E05 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">443.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">86</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">8</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60401/stranger-things-s03e02-vostfr-hdtv" title="Stranger Things S03E02 VOSTFR HDTV en Torrent">Stranger Things S03E02 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.5 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60402/stranger-things-s03e03-vostfr-hdtv" title="Stranger Things S03E03 VOSTFR HDTV en Torrent">Stranger Things S03E03 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60403/stranger-things-s03e04-vostfr-hdtv" title="Stranger Things S03E04 VOSTFR HDTV en Torrent">Stranger Things S03E04 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60413/stranger-things-s03e06-french-hdtv" title="Stranger Things S03E06 FRENCH HDTV en Torrent">Stranger Things S03E06 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">449.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">872</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">336</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60412/stranger-things-s03e05-french-hdtv" title="Stranger Things S03E05 FRENCH HDTV en Torrent">Stranger Things S03E05 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">449.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">699</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">225</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60411/stranger-things-s03e04-french-hdtv" title="Stranger Things S03E04 FRENCH HDTV en Torrent">Stranger Things S03E04 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">449.2 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">671</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">223</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60410/stranger-things-s03e03-french-hdtv" title="Stranger Things S03E03 FRENCH HDTV en Torrent">Stranger Things S03E03 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">448.4 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">739</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">211</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60409/stranger-things-s03e02-french-hdtv" title="Stranger Things S03E02 FRENCH HDTV en Torrent">Stranger Things S03E02 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">450.0 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">727</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">212</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60408/stranger-things-s03e01-french-hdtv" title="Stranger Things S03E01 FRENCH HDTV en Torrent">Stranger Things S03E01 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">450.3 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60406/stranger-things-s03e07-vostfr-hdtv" title="Stranger Things S03E07 VOSTFR HDTV en Torrent">Stranger Things S03E07 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.9 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60404/stranger-things-s03e05-vostfr-hdtv" title="Stranger Things S03E05 VOSTFR HDTV en Torrent">Stranger Things S03E05 VOSTFR HDTV</a>
+    </td>
+    <td width="11%" align="left">450.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24479/stranger-things-s01e06-french-hdtv" title="Stranger Things S01E06 FRENCH HDTV en Torrent">Stranger Things S01E06 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">492.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">84</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">4</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24478/stranger-things-s01e07-french-hdtv" title="Stranger Things S01E07 FRENCH HDTV en Torrent">Stranger Things S01E07 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">442.9 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">88</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">5</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93881/stranger-things-s04e03-french-hdtv" title="Stranger Things S04E03 FRENCH HDTV en Torrent">Stranger Things S04E03 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">465.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">19</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">2</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93884/stranger-things-s04e06-french-hdtv" title="Stranger Things S04E06 FRENCH HDTV en Torrent">Stranger Things S04E06 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">540.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">24</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">2</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93885/stranger-things-s04e07-french-hdtv" title="Stranger Things S04E07 FRENCH HDTV en Torrent">Stranger Things S04E07 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">1.3 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">24</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">3</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93882/stranger-things-s04e04-french-hdtv" title="Stranger Things S04E04 FRENCH HDTV en Torrent">Stranger Things S04E04 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">665.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">18</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">2</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/94353/stranger-things-s04e08-french-hdtv" title="Stranger Things S04E08 FRENCH HDTV en Torrent">Stranger Things S04E08 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">707.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">23</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/93880/stranger-things-s04e02-french-hdtv" title="Stranger Things S04E02 FRENCH HDTV en Torrent">Stranger Things S04E02 FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">656.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">19</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">2</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/60415/stranger-things-s03e08-final-french-hdtv" title="Stranger Things S03E08 FINAL FRENCH HDTV en Torrent">Stranger Things S03E08 FINAL FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">549.9 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">777</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">194</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/94354/stranger-things-s04e09-final-french-hdtv" title="Stranger Things S04E09 FINAL FRENCH HDTV en Torrent">Stranger Things S04E09 FINAL FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">1.8 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">24</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">3</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127412/stranger-things-s05e05-vostfr-hdtv-2025" title="Stranger Things S05E05 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E05 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">514.6 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">145</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">25</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126773/stranger-things-s05e04-truefrench-hdtv-2025" title="Stranger Things S05E04 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E04 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">685.0 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">647</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">114</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126772/stranger-things-s05e03-truefrench-hdtv-2025" title="Stranger Things S05E03 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E03 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">467.4 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">988</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">187</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126771/stranger-things-s05e02-truefrench-hdtv-2025" title="Stranger Things S05E02 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E02 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">334.7 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126770/stranger-things-s05e01-truefrench-hdtv-2025" title="Stranger Things S05E01 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E01 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">545.3 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126754/stranger-things-s05e04-vostfr-hdtv-2025" title="Stranger Things S05E04 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E04 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">690.4 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">265</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">66</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126753/stranger-things-s05e03-vostfr-hdtv-2025" title="Stranger Things S05E03 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E03 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">472.4 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">260</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">63</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126752/stranger-things-s05e02-vostfr-hdtv-2025" title="Stranger Things S05E02 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E02 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">339.0 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">260</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">75</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126751/stranger-things-s05e01-vostfr-hdtv-2025" title="Stranger Things S05E01 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E01 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">553.3 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">299</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">76</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127414/stranger-things-s05e07-vostfr-hdtv-2025" title="Stranger Things S05E07 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E07 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">473.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">99</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">13</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126743/stranger-things-saison-1-french-hdtv-2016" title="Stranger Things Saison 1 FRENCH HDTV 2016 en Torrent">Stranger Things Saison 1 FRENCH HDTV 2016</a>
+    </td>
+    <td width="11%" align="left">3.3 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">362</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">224</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126749/stranger-things-saison-4-french-hdtv-2022" title="Stranger Things Saison 4 FRENCH HDTV 2022 en Torrent">Stranger Things Saison 4 FRENCH HDTV 2022</a>
+    </td>
+    <td width="11%" align="left">7.3 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/24476/stranger-things-s01e08-final-french-hdtv" title="Stranger Things S01E08 FINAL FRENCH HDTV en Torrent">Stranger Things S01E08 FINAL FRENCH HDTV</a>
+    </td>
+    <td width="11%" align="left">443.8 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">82</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">6</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126747/stranger-things-saison-3-french-hdtv-2019" title="Stranger Things Saison 3 FRENCH HDTV 2019 en Torrent">Stranger Things Saison 3 FRENCH HDTV 2019</a>
+    </td>
+    <td width="11%" align="left">3.6 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">0</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127416/stranger-things-s05e06-truefrench-hdtv-2025" title="Stranger Things S05E06 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E06 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">697.5 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">596</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">75</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/126745/stranger-things-saison-2-french-hdtv-2017" title="Stranger Things Saison 2 FRENCH HDTV 2017 en Torrent">Stranger Things Saison 2 FRENCH HDTV 2017</a>
+    </td>
+    <td width="11%" align="left">3.7 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">295</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">160</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127413/stranger-things-s05e06-vostfr-hdtv-2025" title="Stranger Things S05E06 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E06 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">609.1 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">74</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">9</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127659/stranger-things-s05e07-truefrench-hdtv-2025" title="Stranger Things S05E07 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E07 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">474.0 MB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">75</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">9</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127678/stranger-things-s05e08-vostfr-hdtv-2025" title="Stranger Things S05E08 VOSTFR HDTV 2025 en Torrent">Stranger Things S05E08 VOSTFR HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">1.1 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">15</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">0</td>
+</tr><tr>
+    <td width="71%" align="left"><i class="Séries"></i>  <a href="/torrent/127679/stranger-things-s05e08-truefrench-hdtv-2025" title="Stranger Things S05E08 TRUEFRENCH HDTV 2025 en Torrent">Stranger Things S05E08 TRUEFRENCH HDTV 2025</a>
+    </td>
+    <td width="11%" align="left">1.5 GB</td>
+    <td width="9%" align="left">
+        <img src="/static/img/uploader.png" alt="seeders">124</td>
+    <td width="9%" align="left">
+        <img src="/static/img/downloader.png" alt="leechers">4</td>
+</tr>        </tbody>
+    </table>
+    <ul class="pagination">  <li class="disabled"><a>1</a></li></li><li><a href="/recherche/stranger+things/page/2">2</a></li><li><a href="/recherche/stranger+things/page/3">3</a></li><li><a href="/recherche/stranger+things/page/4">4</a></li><li><a href="/recherche/stranger+things/page/5">5</a></li> <li><a href="/recherche/stranger+things/page/2">Suivant</a></li> </ul>    </div>
+    <div class="bloc-torrent">
+    <pre><strong><big>OxTorrent Officiel <span style="color:red;">.co</span></big><br><br>--> <kbd>Ctrl</kbd> + <kbd>D</kbd>  (Favoris)<br><br></strong></pre>
+    <div class="title"><i class="fa fa-th-large"> </i> Films Hasard</div>
+    <div class="cover">
+        <a href="/torrent/63659/triple-threat-truefrench-webrip-2019">
+            <img style="width:135px;height:177px;" title="Triple Threat TRUEFRENCH WEBRIP 2019" alt="Triple Threat TRUEFRENCH WEBRIP 2019" src="/pictures/triple-threat-truefrench-webrip-2019.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/89215/spider-man-no-way-home-french-dvdrip-2021">
+            <img style="width:135px;height:177px;" title="Spider-Man: No Way Home FRENCH DVDRIP 2021" alt="Spider-Man: No Way Home FRENCH DVDRIP 2021" src="/pictures/spider-man-no-way-home-french-dvdrip-2021.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/109389/expendables-4-truefrench-webrip-x264-2023">
+            <img style="width:135px;height:177px;" title="Expendables 4 TRUEFRENCH WEBRIP x264 2023" alt="Expendables 4 TRUEFRENCH WEBRIP x264 2023" src="/pictures/expendables-4-truefrench-webrip-x264-2023.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/104240/le-samaritain-truefrench-webrip-x264-2022">
+            <img style="width:135px;height:177px;" title="Le Samaritain TRUEFRENCH WEBRIP x264 2022" alt="Le Samaritain TRUEFRENCH WEBRIP x264 2022" src="/pictures/le-samaritain-truefrench-webrip-x264-2022.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/103400/sonic-2-le-film-truefrench-webrip-x264-2022">
+            <img style="width:135px;height:177px;" title="Sonic 2 le film TRUEFRENCH WEBRIP x264 2022" alt="Sonic 2 le film TRUEFRENCH WEBRIP x264 2022" src="/pictures/sonic-2-le-film-truefrench-webrip-x264-2022.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/87178/one-shot-french-dvdrip-2022">
+            <img style="width:135px;height:177px;" title="One Shot FRENCH DVDRIP 2022" alt="One Shot FRENCH DVDRIP 2022" src="/pictures/one-shot-french-dvdrip-2022.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/63630/agents-presque-secrets-french-bluray-1080p-2016">
+            <img style="width:135px;height:177px;" title="Agents presque secrets FRENCH BluRay 1080p 2016" alt="Agents presque secrets FRENCH BluRay 1080p 2016" src="/pictures/agents-presque-secrets-french-bluray-1080p-2016.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/63724/fast-and-furious-5-french-hdlight-1080p-2011">
+            <img style="width:135px;height:177px;" title="Fast and Furious 5 FRENCH HDLight 1080p 2011" alt="Fast and Furious 5 FRENCH HDLight 1080p 2011" src="/pictures/fast-and-furious-5-french-hdlight-1080p-2011.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/63751/l-adieu-the-farewell-french-dvdrip-2019">
+            <img style="width:135px;height:177px;" title="L'Adieu (The Farewell) FRENCH DVDRIP 2019" alt="L'Adieu (The Farewell) FRENCH DVDRIP 2019" src="/pictures/l-adieu-the-farewell-french-dvdrip-2019.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div><div class="cover">
+        <a href="/torrent/10394/catwoman-french-dvdrip-2004-1">
+            <img style="width:135px;height:177px;" title="Catwoman FRENCH DVDRIP 2004" alt="Catwoman FRENCH DVDRIP 2004" src="/pictures/catwoman-french-dvdrip-2004-1.jpg">
+            <b>Télécharger !</b>
+        </a>
+    </div></div>
+</div>         
+
+                </div>
+            </div>
+            <div class="base-bodi"></div>
+            <div class="footing navbar-fixed-bottom">
+                <div class="container">
+                </div>
+            </div>
+        </div>
+    </div>
+
+<div style="display:none"><!-- Histats.com  (div with counter) --><div id="histats_counter"></div>
+<!-- Histats.com  START  (aync)-->
+<script type="text/javascript">var _Hasync= _Hasync|| [];
+_Hasync.push(['Histats.start', '1,4336799,4,511,95,18,00000000']);
+_Hasync.push(['Histats.fasi', '1']);
+_Hasync.push(['Histats.track_hits', '']);
+(function() {
+var hs = document.createElement('script'); hs.type = 'text/javascript'; hs.async = true;
+hs.src = ('//s10.histats.com/js15_as.js');
+(document.getElementsByTagName('head')[0] || document.getElementsByTagName('body')[0]).appendChild(hs);
+})();</script>
+<noscript><a href="/" target="_blank"><img  src="//sstatic1.histats.com/0.gif?4336799&101" alt="how to add a hit counter to a website" border="0"></a></noscript>
+<!-- Histats.com  END  --></div>
+<script data-cfasync="false" async type="text/javascript" src="//gm.vaisyabam.com/r7KhaIYzNic/136905"></script>    
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a64d05c599565014',t:'MTc5NjQxMDQ5Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a64d05c599565014',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

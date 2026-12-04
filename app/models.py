@@ -164,6 +164,9 @@ class SearchRequest(BaseModel):
     min_seeders: Optional[int] = None
     max_size_gb: Optional[float] = None
     lang: Optional[str] = None
+    # Filtre de catégorie propre aux sources scrapées : « series », « films »,
+    # « 1080p »… Une valeur non reconnue par une source est ignorée par elle.
+    category: Optional[str] = None
 
 
 class GrabRequest(BaseModel):
