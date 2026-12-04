@@ -20,6 +20,11 @@ JDownloader par fichier `.crawljob`, anti-doublon sur l'URL normalisée.
 Les sites sont choisis par un test de vivacité réel ; leurs domaines changent
 souvent, voir la section [Sources DDL](#sources-ddl).
 
+Lot 3 (maintenance automatique) : mise à jour des plugins qBittorrent par
+`installPlugin`, sonde de vivacité périodique de toutes les sources, et
+planificateur interne asynchrone (aucun cron externe, aucune alerte sortante).
+Voir [Maintenance automatique](#maintenance-automatique).
+
 ## Sources DDL
 
 Sélection faite le 4 décembre 2026 par requêtes HTTP réelles (User-Agent
@@ -64,6 +69,117 @@ JDownloader. Un parseur qui échoue est isolé : les autres sources répondent
 quand même et `/sources` le montre en `status: "error"`.
 
 
+## Maintenance automatique
+
+Trois passes tournent dans le processus de dl-hub, sans cron externe et sans
+aucune notification sortante : dl-hub **expose** un état, un cron Hermes (ou
+n'importe quel superviseur) le lit et décide d'alerter.
+
+### 1. Mise à jour des plugins qBittorrent
+
+qBittorrent ne met à jour que **ses** plugins ; un plugin tiers reste figé.
+Le seul mécanisme est `POST /api/v2/search/installPlugin` avec le paramètre de
+formulaire `sources` (une URL de fichier `.py`, plusieurs séparées par des
+virgules) — c'est le contrat utilisé par `QbitClient.install_plugin_sources`.
+
+La passe (`PLUGIN_SOURCES`, `PLUGIN_REFRESH_INTERVAL_HOURS`) :
+
+1. télécharge chaque fichier `.py` et lit son en-tête `# VERSION:` ;
+2. ne réinstalle **que** si la version distante diffère de la version
+   installée (ou si le plugin est absent) ;
+3. relit `GET /api/v2/search/plugins` jusqu'à voir la version attendue et ne
+   déclare un succès que sur cette preuve.
+
+Deux pièges vérifiés sur qBittorrent 5.3.1 / WebAPI 2.16.2 :
+
+- `installPlugin` répond **HTTP 200 même quand rien n'est installé** (URL
+  morte, fichier invalide). Le code HTTP ne prouve rien : seule la relecture de
+  la liste des plugins fait foi, d'où le statut `failed` explicite ;
+- la version affichée est normalisée (`# VERSION: 1.0` devient `1`). La
+  comparaison est donc tolérante (`1.0` == `1`), sinon chaque passe
+  réinstallerait le plugin en croyant à une mise à jour.
+
+Le rapport de passe (`installed` / `updated` / `unchanged` / `failed`, plus le
+détail par URL) est renvoyé par `POST /maintenance/run?job=plugins` et conservé
+dans `/health`.
+
+### 2. Vivacité des sources
+
+Chaque source répond à une sonde légère, bornée par `PROBE_TIMEOUT`
+(`LIVENESS_INTERVAL_HOURS`, requête `LIVENESS_QUERY`) :
+
+| Source | Sonde | Coût |
+|---|---|---|
+| `qbit_plugins` | `GET /api/v2/search/plugins` | 1 appel, pas de recherche |
+| `prowlarr` | `GET /api/v1/system/status` puis `/api/v1/health` | 2 appels |
+| chaque parseur DDL | `GET` de la page de recherche + parsing, **sans** lire de fiche | 1 requête |
+
+Trois verdicts, jamais confondus :
+
+- `ok` : la source sert (réponse + au moins un résultat pour un site DDL,
+  au moins un plugin actif pour qBittorrent) ;
+- `degraded` : la source **répond** mais ne rend rien d'exploitable —
+  recherche à 0 résultat, 403 Cloudflare, plugin installé mais désactivé,
+  alertes Prowlarr. C'est le cas « le site est vivant, le parseur est cassé » ;
+- `error` : injoignable (DNS, TLS, délai dépassé, connexion refusée).
+
+`GET /sources` expose pour chaque source `status`, `last_error` (message court,
+y compris pour `degraded`), `last_checked` (ISO 8601 UTC) et
+`last_latency_ms`. Une source non configurée reste `disabled` et n'émet aucune
+requête.
+
+### 3. Planificateur interne
+
+`MaintenanceScheduler` (`app/maintenance/scheduler.py`) démarre une tâche
+asyncio par passe au démarrage de l'application et l'arrête avec elle :
+
+- intervalles configurables, en heures (`PLUGIN_REFRESH_INTERVAL_HOURS`,
+  défaut 12 h ; `LIVENESS_INTERVAL_HOURS`, défaut 24 h) ;
+- l'exécution bloquante (HTTP) est déportée dans un thread, la boucle
+  asyncio n'est jamais bloquée ;
+- deux passes d'un même travail ne se chevauchent jamais : le verrou est non
+  bloquant et la seconde est comptée `skipped: 1` ;
+- une exception dans une passe est enregistrée (`last_status: "error"`,
+  `last_error`) et **ne tue pas la boucle** ;
+- `stop()` réveille les boucles, borne l'attente et annule ce qui reste :
+  l'arrêt de l'application ne laisse pas de tâche orpheline.
+
+`GET /health` expose `maintenance.jobs.<job>.last_run` et `next_run` (ISO 8601
+UTC), plus `last_status`, `last_duration_ms`, `runs`, `failures`, `skipped` et
+le dernier rapport. `MAINTENANCE_ENABLED=0` coupe tout (les endpoints répondent
+alors `503`).
+
+### Déclenchement manuel protégé
+
+`POST /maintenance/run` lance une passe immédiatement (diagnostic, cron
+externe). Il est protégé par un jeton partagé :
+
+- `MAINTENANCE_TOKEN` renseigné → en-tête obligatoire
+  `Authorization: Bearer <jeton>` ; sans lui ou avec un mauvais jeton, réponse
+  `401` (`WWW-Authenticate: Bearer`) ;
+- `MAINTENANCE_TOKEN` vide (défaut) → **l'endpoint n'existe pas** : `404`.
+  Aucun déclencheur n'est ouvert par défaut sur une application qui écoute
+  `0.0.0.0`. Définir un jeton est donc obligatoire pour utiliser le cron.
+
+`GET /health` et `GET /sources` restent **publics** : ils ne font que lire un
+état déjà calculé, sans lancer d'action ni toucher qBittorrent.
+
+### Ce qui reste manuel
+
+- **La liste des plugins** : `PLUGIN_SOURCES` est une liste d'URL de fichiers
+  `.py` précises (dépôt officiel `qbittorrent/search-plugins` + dépôts
+  communautaires vivants). Un dépôt qui renomme ou supprime un fichier doit
+  être corrigé à la main ; le rapport le signale en `failed`.
+- **La configuration des plugins** : installer n'est pas configurer. Le plugin
+  Jackett, par exemple, reste inutilisable tant que son URL et sa clé d'API ne
+  sont pas renseignées dans qBittorrent.
+- **Les domaines des sites DDL** : la sonde détecte un site mort ou une
+  recherche cassée (`degraded`), elle ne répare pas le parseur ; le domaine et
+  les sélecteurs se mettent à jour à la main.
+- **Le montage `JD_WATCH_DIR` et le FolderWatch JDownloader** (voir plus bas).
+- **L'alerte** : dl-hub ne poste rien sur Discord. Un cron Hermes lit
+  `/health` et décide de la notification.
+
 ## Prérequis qBittorrent
 
 Le grab d'un résultat de plugin (source `qbit_plugins`) s'appuie sur
@@ -101,6 +217,13 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `JD_WATCH_DIR` | Dossier surveillé par JDownloader (FolderWatch) ; vide = envoi DDL désactivé | vide |
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
+| `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
+| `MAINTENANCE_TOKEN` | Jeton exigé (`Authorization: Bearer`) sur `POST /maintenance/run` ; vide = endpoint désactivé (`404`) | vide |
+| `PLUGIN_SOURCES` | URL de fichiers `.py` de plugins, séparées par des virgules | dépôt officiel + dépôt communautaire (voir `app/config.py`) |
+| `PLUGIN_REFRESH_INTERVAL_HOURS` | Intervalle de la passe de mise à jour des plugins (heures) | `12` |
+| `LIVENESS_INTERVAL_HOURS` | Intervalle de la passe de vivacité (heures) | `24` |
+| `LIVENESS_QUERY` | Requête utilisée par les sondes (recherche réelle mais banale) | `matrix` |
+| `PROBE_TIMEOUT` | Délai max. (s) d'une sonde et d'un téléchargement de plugin | `10` |
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
 
@@ -153,7 +276,22 @@ curl -s 'http://localhost:8089/history?limit=30'
 # Santé et état des sources
 curl -s http://localhost:8089/health
 curl -s http://localhost:8089/sources
+
+# Maintenance : lancer une passe immédiatement (liveness | plugins | all)
+# Exige MAINTENANCE_TOKEN configuré et l'en-tête Authorization: Bearer.
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=liveness'
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=plugins'
+curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+  'http://localhost:8089/maintenance/run?job=all'
 ```
+
+`/health` porte aussi un bloc `maintenance` avec `last_run` et `next_run` de
+chaque passe. Une passe déjà en cours n'est jamais doublée : la réponse de
+`/maintenance/run` porte alors `status: "busy"`. Avec
+`MAINTENANCE_ENABLED=0`, `/maintenance/run` répond `503` et `/health` renvoie
+`{"enabled": false}`.
 
 Une source en erreur n'interrompt jamais la recherche : les résultats des autres
 sources sont renvoyés avec HTTP 200, et l'échec apparaît dans `/health` et
@@ -196,8 +334,9 @@ effectif de `JD_WATCH_DIR` dans le conteneur, activation du FolderWatch dans
 JDownloader, et apparition du paquet dans JDownloader. Les liens extraits sont
 des liens `dl-protect.link` : JDownloader doit avoir le plugin correspondant
 (et la résolution peut demander un captcha, comme dans un navigateur). Les
-domaines DDL changent souvent ; un parseur cassé est isolé mais doit être mis
-à jour manuellement (lot 3).
+domaines DDL changent souvent ; un parseur cassé est isolé, signalé `degraded`
+par la sonde de vivacité (voir [Maintenance automatique](#maintenance-automatique))
+mais doit être corrigé manuellement.
 
 ## Tests
 
@@ -210,3 +349,9 @@ réseau externe). Les tests e2e réels sont sautés automatiquement si `QBIT_URL
 ou `PROWLARR_URL` ne sont pas définis. Les parseurs DDL sont testés hors réseau
 sur des pages HTML réelles figées dans `tests/fixtures/ddl/` ; le test de
 vivacité réel se lance avec `DLHUB_LIVE_TESTS=1 python -m pytest tests/test_lot2.py -q`.
+
+`tests/test_lot3.py` couvre la maintenance sans réseau : faux qBittorrent
+(`/search/plugins`, `/installPlugin`), faux Prowlarr, sources DDL simulées et
+téléchargement de plugins injecté. Y sont vérifiés les trois pièges du lot :
+`installPlugin` qui répond 200 sans rien installer, la version normalisée
+(`1.0` → `1`), et la distinction `degraded` / `error` d'un site DDL.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Optional
 from urllib.parse import unquote, urlparse
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 
 from app.clients.jdownloader import (
     JDownloaderClient,
@@ -21,6 +22,9 @@ from app.clients.prowlarr import ProwlarrClient
 from app.clients.qbittorrent import QbitClient
 from app.config import Settings
 from app.history import DuplicateDownload, History
+from app.maintenance.liveness import LivenessChecker
+from app.maintenance.plugins import PluginRefresher
+from app.maintenance.scheduler import JobState, MaintenanceScheduler
 from app.models import (
     GrabRequest,
     GrabResponse,
@@ -139,6 +143,16 @@ def _sort(query: str, results: list[Result]) -> list[Result]:
     )
 
 
+def _maintenance_token_ok(authorization: Optional[str], expected: str) -> bool:
+    """Vérifie ``Authorization: Bearer <jeton>`` à temps constant."""
+    if not authorization:
+        return False
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        return False
+    return secrets.compare_digest(value.strip(), expected)
+
+
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     settings = settings or Settings.from_env()
     ddl_names = [(source.name, "ddl") for source in DDL_SOURCES] if settings.ddl_enabled else []
@@ -188,6 +202,33 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     catalog: "OrderedDict[str, Result]" = OrderedDict()
     catalog_lock = threading.Lock()
 
+    # --- maintenance (lot 3) ----------------------------------------------
+    liveness = LivenessChecker(
+        sources, query=settings.probe_query, timeout=settings.probe_timeout
+    )
+    plugin_refresher: Optional[PluginRefresher] = None
+    if qbit_client is not None:
+        plugin_refresher = PluginRefresher(
+            qbit_client,
+            settings.plugin_sources,
+            timeout=settings.probe_timeout,
+            verify_timeout=max(2.0, settings.probe_timeout / 2),
+        )
+    scheduler: Optional[MaintenanceScheduler] = None
+    if settings.maintenance_enabled:
+        scheduler = MaintenanceScheduler(
+            {
+                "liveness": JobState(
+                    "liveness", settings.liveness_interval_hours * 3600.0, liveness.run
+                ),
+                "plugins": JobState(
+                    "plugins",
+                    settings.plugin_refresh_interval_hours * 3600.0,
+                    plugin_refresher.refresh if plugin_refresher else None,
+                ),
+            }
+        )
+
     def remember(results: list[Result]) -> None:
         with catalog_lock:
             for result in results:
@@ -202,17 +243,23 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        if qbit_client is not None:
-            qbit_client.close()
-        if prowlarr_client is not None:
-            prowlarr_client.close()
-        for source in sources:
-            close = getattr(source, "close", None)
-            if callable(close):
-                close()
+        if scheduler is not None:
+            await scheduler.start()
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                await scheduler.stop()
+            if qbit_client is not None:
+                qbit_client.close()
+            if prowlarr_client is not None:
+                prowlarr_client.close()
+            for source in sources:
+                close = getattr(source, "close", None)
+                if callable(close):
+                    close()
 
-    app = FastAPI(title="dl-hub", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="dl-hub", version="0.3.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.registry = registry
     app.state.history = history
@@ -224,16 +271,50 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def health() -> dict[str, Any]:
         states = {state.name: state.as_dict() for state in registry.all()}
         configured = [s for s in registry.all() if s.configured]
-        degraded = any(s.status == "error" for s in configured)
+        degraded = any(s.status in ("error", "degraded") for s in configured)
         return {
             "status": "degraded" if degraded else "ok",
-            "version": "0.2.0",
+            "version": "0.3.0",
             "sources": states,
+            "maintenance": scheduler.status() if scheduler is not None else {"enabled": False},
         }
 
     @app.get("/sources")
     def list_sources() -> dict[str, Any]:
         return {"sources": [state.as_dict() for state in registry.all()]}
+
+    @app.post("/maintenance/run")
+    def run_maintenance(
+        job: str = Query(default="all"),
+        authorization: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        """Lance une passe immédiatement (vivacité, plugins, ou les deux).
+
+        Protégé par ``MAINTENANCE_TOKEN`` (en-tête ``Authorization: Bearer``).
+        Sans jeton configuré, l'endpoint n'existe pas : ``404`` explicite plutôt
+        qu'un déclencheur ouvert sur une application qui écoute ``0.0.0.0``.
+        Sert au diagnostic et au cron Hermes ; ce n'est pas une alerte sortante.
+        Une passe déjà en cours n'est jamais doublée : la réponse porte alors
+        ``status: "busy"``.
+        """
+        if not settings.maintenance_token:
+            raise HTTPException(status_code=404, detail="Not Found")
+        if not _maintenance_token_ok(authorization, settings.maintenance_token):
+            raise HTTPException(
+                status_code=401,
+                detail="jeton de maintenance requis (Authorization: Bearer)",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if scheduler is None:
+            raise HTTPException(status_code=503, detail="maintenance désactivée")
+        if job == "all":
+            return {
+                "status": "ok",
+                "jobs": {name: scheduler.run_now(name) for name in scheduler.jobs},
+            }
+        if job not in scheduler.jobs:
+            raise HTTPException(status_code=400, detail=f"job inconnu: {job}")
+        return scheduler.run_now(job)
 
     @app.post("/search")
     def search(request: SearchRequest) -> dict[str, Any]:

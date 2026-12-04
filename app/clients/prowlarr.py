@@ -21,6 +21,7 @@ class ProwlarrClient:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
+        self._timeout = timeout
         self._client = httpx.Client(
             base_url=self.base_url,
             timeout=timeout,
@@ -51,3 +52,26 @@ class ProwlarrClient:
         if isinstance(payload, dict):
             payload = payload.get("releases") or payload.get("results") or []
         return list(payload or [])
+
+    # -- vivacité ----------------------------------------------------------
+    def _get_json(
+        self, path: str, timeout: Optional[float] = None
+    ) -> Any:
+        response = self._client.get(
+            path,
+            headers={"X-Api-Key": self._api_key, "Accept": "application/json"},
+            timeout=timeout if timeout is not None else self._timeout,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def status(self, timeout: Optional[float] = None) -> dict[str, Any]:
+        """``GET /api/v1/system/status`` : version et état de l'instance."""
+        payload = self._get_json("/api/v1/system/status", timeout=timeout)
+        return dict(payload or {})
+
+    def health(self, timeout: Optional[float] = None) -> list[dict[str, Any]]:
+        """``GET /api/v1/health`` : alertes indexeurs/applications."""
+        payload = self._get_json("/api/v1/health", timeout=timeout)
+        return list(payload or [])
+

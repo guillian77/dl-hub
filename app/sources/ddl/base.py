@@ -8,6 +8,7 @@ en fonctions pures, testables hors réseau sur des fixtures HTML.
 from __future__ import annotations
 
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -18,7 +19,14 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser
 
 from app.models import Result, detect_language
-from app.sources.base import BaseSource, SourceRegistry
+from app.sources.base import (
+    STATUS_DEGRADED,
+    STATUS_OK,
+    BaseSource,
+    ProbeResult,
+    SourceRegistry,
+    classify_probe_error,
+)
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -149,9 +157,19 @@ class DdlSource(BaseSource):
         registry.get(self.name).configured = configured
 
     # --- HTTP ---------------------------------------------------------
-    def _get(self, path: str, params: Optional[dict[str, str]] = None) -> httpx.Response:
+    def _get(
+        self,
+        path: str,
+        params: Optional[dict[str, str]] = None,
+        timeout: Optional[float] = None,
+    ) -> httpx.Response:
         url = path if path.startswith("http") else self.base_url + path
-        response = self._client.get(url, params=params)
+        # ``timeout`` n'est passé que s'il est fourni : les doubles de test et
+        # les clients restreints gardent leur signature d'origine.
+        kwargs: dict[str, Any] = {"params": params}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        response = self._client.get(url, **kwargs)
         response.raise_for_status()
         return response
 
@@ -227,6 +245,36 @@ class DdlSource(BaseSource):
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
+
+    # --- Vivacité -----------------------------------------------------
+    def probe(self, query: str = "matrix", timeout: Optional[float] = None) -> ProbeResult:
+        """Sonde légère : une page de recherche, sans lecture de fiches.
+
+        Trois issues distinctes, volontairement séparées :
+        - ``ok`` : la page répond et le parseur extrait des résultats ;
+        - ``degraded`` : la page répond (200 ou 403 Cloudflare) mais la
+          recherche ne rend rien → le site est vivant, le parseur ou le site
+          a changé ;
+        - ``error`` : injoignable (DNS, TLS, délai, connexion refusée).
+        """
+        started = time.monotonic()
+        params = {key: value.format(query=query) for key, value in self.search_params.items()}
+        try:
+            response = self._get(self.search_path, params=params, timeout=timeout)
+            items = self.parse_search(response.text)
+        except Exception as exc:  # noqa: BLE001 - une sonde ne lève jamais
+            status, message = classify_probe_error(exc)
+            return ProbeResult(status, int((time.monotonic() - started) * 1000), message)
+        latency = int((time.monotonic() - started) * 1000)
+        if not items:
+            return ProbeResult(
+                STATUS_DEGRADED,
+                latency,
+                f"HTTP {response.status_code} mais 0 résultat pour {query!r}",
+            )
+        return ProbeResult(
+            STATUS_OK, latency, f"{len(items)} résultat(s) pour {query!r}"
+        )
 
 
 DDL_PAGE_HOST_TOKENS = (

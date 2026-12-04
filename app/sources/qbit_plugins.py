@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 from app.clients.qbittorrent import QbitClient
 from app.models import Result, detect_language, info_hash_from_magnet
-from app.sources.base import BaseSource, SourceRegistry, SourceState
+from app.sources.base import (
+    STATUS_DEGRADED,
+    STATUS_ERROR,
+    STATUS_OK,
+    BaseSource,
+    ProbeResult,
+    SourceRegistry,
+    SourceState,
+    classify_probe_error,
+)
 
 _QUALITY = re.compile(r"\b(2160p|1080p|720p|480p|4k|bluray|web-?dl|webrip|hdtv)\b", re.IGNORECASE)
 
@@ -43,6 +53,39 @@ class QbitPluginsSource(BaseSource):
             if result is not None:
                 results.append(result)
         return results
+
+    def probe(self, query: str = "matrix", timeout: float | None = None) -> ProbeResult:
+        """Sonde légère : lit la liste des plugins, sans lancer de recherche.
+
+        Une recherche qBittorrent dure ~20 s et sollicite tous les plugins ;
+        ``GET /search/plugins`` prouve au contraire en un appel que la WebAPI
+        répond et qu'au moins un moteur est utilisable.
+        """
+        started = time.monotonic()
+        if self._client is None:
+            return ProbeResult(STATUS_ERROR, 0, "client qBittorrent absent")
+        try:
+            plugins = self._client.search_plugins(timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - une sonde ne lève jamais
+            status, message = classify_probe_error(exc)
+            return ProbeResult(status, int((time.monotonic() - started) * 1000), message)
+        latency = int((time.monotonic() - started) * 1000)
+        enabled = [plugin for plugin in plugins if plugin.get("enabled")]
+        if not plugins:
+            return ProbeResult(
+                STATUS_DEGRADED, latency, "aucun plugin de recherche installé"
+            )
+        if not enabled:
+            return ProbeResult(
+                STATUS_DEGRADED,
+                latency,
+                f"aucun plugin activé ({len(plugins)} installé(s))",
+            )
+        return ProbeResult(
+            STATUS_OK,
+            latency,
+            f"{len(enabled)} plugin(s) actif(s) sur {len(plugins)}",
+        )
 
     @staticmethod
     def _to_result(item: dict[str, Any]) -> Result | None:
