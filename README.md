@@ -15,6 +15,25 @@ Le protocole de l'équipe de développement est dans [`CONTRIBUTING.md`](CONTRIB
 Lot 1 (socle torrent) implémenté : recherche qBittorrent + Prowlarr, routeur
 torrent, historique SQLite et API HTTP.
 
+## Prérequis qBittorrent
+
+Le grab d'un résultat de plugin (source `qbit_plugins`) s'appuie sur
+`POST /api/v2/search/downloadTorrent`, introduit par la **WebAPI 2.11**
+(**qBittorrent 5.0**). Il faut donc **qBittorrent 5.0+ / WebAPI 2.11+**
+(vérifié sur 5.3.1 / WebAPI 2.16.2).
+
+Sur **qBittorrent 4.6** (WebAPI 2.9), cet endpoint n'existe pas : la recherche
+reste entièrement utilisable, mais le grab d'un résultat de plugin échoue
+explicitement (HTTP 502, `search/downloadTorrent: HTTP 404`) sans écrire de
+ligne d'historique. Les aimants et fichiers `.torrent` (Prowlarr) ne sont pas
+concernés : ils passent par `/api/v2/torrents/add`, disponible de longue date.
+
+Après l'ajout, dl-hub applique `QBIT_CATEGORY` via `torrents/setCategory` (la
+catégorie est créée si elle n'existe pas encore) et `QBIT_SAVEPATH` via
+`torrents/setLocation`, puis relit les deux valeurs dans `/torrents/info`
+avant de répondre. Un grab n'est jamais rapporté comme réussi si le torrent
+n'apparaît pas : l'attente est bornée par `QBIT_GRAB_TIMEOUT` (15 s par défaut).
+
 ## Configuration
 
 Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
@@ -29,6 +48,7 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `DLHUB_DB_PATH` | Chemin de la base SQLite (alias accepté : `DLHUB_DB`) | `dlhub.db` |
 | `QBIT_SAVEPATH` | Dossier d'enregistrement passé à qBittorrent | vide (défaut qBittorrent) |
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
+| `QBIT_GRAB_TIMEOUT` | Attente max. (s) de l'apparition d'un torrent après un grab plugin | `15` |
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
 
