@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Optional
+from urllib.parse import unquote, urlparse
 
 from fastapi import FastAPI, HTTPException, Query
 
+from app.clients.jdownloader import (
+    JDownloaderClient,
+    JDownloaderError,
+    JDownloaderNotConsumed,
+)
 from app.clients.prowlarr import ProwlarrClient
 from app.clients.qbittorrent import QbitClient
 from app.config import Settings
@@ -20,11 +27,14 @@ from app.models import (
     Result,
     SearchRequest,
     canonical_info_hash,
+    normalize_download_url,
     normalize_title,
     normalize_url,
 )
-from app.router import RouteError, TorrentRouter
+from app.router import DdlRouter, RouteError, TorrentRouter
 from app.sources.base import SourceRegistry
+from app.sources.ddl import DDL_SOURCES
+from app.sources.ddl.base import is_ddl_page_url
 from app.sources.prowlarr import ProwlarrSource
 from app.sources.qbit_plugins import QbitPluginsSource
 
@@ -49,7 +59,15 @@ def _dedupe(results: list[Result]) -> list[Result]:
     index: dict[str, int] = {}
 
     for result in results:
-        if result.info_hash:
+        if result.kind == "ddl":
+            # Un même film existe sur plusieurs sites DDL : la fusion se fait
+            # sur l'URL du lien (ou de la fiche), jamais sur le titre seul.
+            keys = [
+                f"ddl:{normalize_download_url(result.url)}",
+                f"ddl-page:{normalize_download_url(result.page_url)}",
+            ]
+            keys = [key for key in keys if not key.endswith(":None")]
+        elif result.info_hash:
             keys = [f"hash:{canonical_info_hash(result.info_hash)}"]
         else:
             # Repli : ni aimant ni info-hash, la même release peut venir de
@@ -87,13 +105,23 @@ def _dedupe(results: list[Result]) -> list[Result]:
     return merged
 
 
+def _package_from_url(url: str) -> str:
+    """Nom de paquet lisible déduit d'une URL directe (dernier segment)."""
+    parsed = urlparse(url)
+    segment = unquote(parsed.path.rstrip("/").split("/")[-1]) if parsed.path else ""
+    if segment and "." in segment:
+        segment = segment.rsplit(".", 1)[0]
+    return segment.strip()[:120]
+
+
 def _apply_filters(results: list[Result], request: SearchRequest) -> list[Result]:
     selected = []
     for result in results:
         if request.kind and result.kind != request.kind:
             continue
-        if request.min_seeders is not None and (result.seeders or 0) < request.min_seeders:
-            continue
+        if request.min_seeders is not None and result.kind != "ddl":
+            if (result.seeders or 0) < request.min_seeders:
+                continue
         if request.max_size_gb is not None:
             if result.size is None or result.size > request.max_size_gb * 1024**3:
                 continue
@@ -113,7 +141,10 @@ def _sort(query: str, results: list[Result]) -> list[Result]:
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    registry = SourceRegistry([("qbit_plugins", "torrent"), ("prowlarr", "torrent")])
+    ddl_names = [(source.name, "ddl") for source in DDL_SOURCES] if settings.ddl_enabled else []
+    registry = SourceRegistry(
+        [("qbit_plugins", "torrent"), ("prowlarr", "torrent"), *ddl_names]
+    )
     history = History(settings.db_path)
 
     qbit_client: Optional[QbitClient] = None
@@ -138,8 +169,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         QbitPluginsSource(registry, qbit_client, configured=settings.qbit_configured),
         ProwlarrSource(registry, prowlarr_client, configured=settings.prowlarr_configured),
     ]
+    if settings.ddl_enabled:
+        sources.extend(source_cls(registry, configured=True) for source_cls in DDL_SOURCES)
     for source in sources:
-        if source.state.configured:
+        if source.state.configured and source.state.status == "disabled":
             source.state.status = "unknown"
 
     router = TorrentRouter(
@@ -147,6 +180,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         savepath=settings.savepath,
         category=settings.category,
     )
+    jd_client = JDownloaderClient(
+        settings.jd_watch_dir, consume_timeout=settings.jd_consume_timeout
+    )
+    ddl_router = DdlRouter(jd_client, consume_timeout=settings.jd_consume_timeout)
 
     catalog: "OrderedDict[str, Result]" = OrderedDict()
     catalog_lock = threading.Lock()
@@ -170,13 +207,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             qbit_client.close()
         if prowlarr_client is not None:
             prowlarr_client.close()
+        for source in sources:
+            close = getattr(source, "close", None)
+            if callable(close):
+                close()
 
-    app = FastAPI(title="dl-hub", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="dl-hub", version="0.2.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.registry = registry
     app.state.history = history
     app.state.sources = sources
     app.state.router = router
+    app.state.ddl_router = ddl_router
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -185,7 +227,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         degraded = any(s.status == "error" for s in configured)
         return {
             "status": "degraded" if degraded else "ok",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "sources": states,
         }
 
@@ -219,13 +261,131 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "sources": {state.name: state.as_dict() for state in registry.all()},
         }
 
+    def _duplicate_ddl(existing: dict[str, Any], result_id: str) -> GrabResponse:
+        return GrabResponse(
+            status="duplicate",
+            result_id=result_id,
+            title=existing["title"],
+            kind="ddl",
+            target=existing["target"],
+            added_at=existing["added_at"],
+            message=f"déjà envoyé le {existing['added_at']}",
+        )
+
+    def _grab_ddl(
+        url: str,
+        *,
+        result_id: str,
+        title: str,
+        source: str,
+        package_name: str,
+    ) -> GrabResponse:
+        normalized = normalize_download_url(url) or url
+        key = f"ddl:{normalized}"
+        existing = history.has_duplicate(key)
+        if existing is not None:
+            return _duplicate_ddl(existing, result_id)
+
+        try:
+            routed = ddl_router.grab(
+                url,
+                package_name=package_name,
+                comment=f"dl-hub {result_id}",
+            )
+        except JDownloaderNotConsumed as exc:
+            # Le fichier a bien été écrit mais JDownloader ne l'a pas pris :
+            # l'envoi est enregistré en échec, jamais en succès.
+            try:
+                history.record(
+                    hash=key,
+                    title=title or package_name,
+                    source=source,
+                    kind="ddl",
+                    target=ddl_router.name,
+                    status="failed",
+                )
+            except DuplicateDownload:
+                pass
+            raise HTTPException(status_code=502, detail=f"JDownloader: {exc}") from exc
+        except JDownloaderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            row = history.record(
+                hash=key,
+                title=title or package_name,
+                source=source,
+                kind="ddl",
+                target=routed["target"],
+                status="added",
+            )
+        except DuplicateDownload as exc:
+            return _duplicate_ddl(exc.existing, result_id)
+
+        return GrabResponse(
+            status="added",
+            result_id=result_id,
+            title=row["title"],
+            kind="ddl",
+            target=row["target"],
+            added_at=row["added_at"],
+            path=routed.get("path"),
+        )
+
     @app.post("/grab", response_model=GrabResponse)
     def grab(request: GrabRequest) -> GrabResponse:
+        if not request.url and not request.result_id:
+            raise HTTPException(status_code=400, detail="fournir result_id ou url")
+        # 1) URL DDL fournie directement : routage JDownloader sans recherche.
+        if request.url:
+            if is_ddl_page_url(request.url):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "URL refusée : c'est une page de site DDL, pas un lien de "
+                        "téléchargement. Utiliser le lien dl-protect de la fiche."
+                    ),
+                )
+            normalized = normalize_download_url(request.url) or request.url
+            digest = hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:12]
+            package_name = _package_from_url(request.url) or f"dl-hub {digest}"
+            return _grab_ddl(
+                request.url,
+                result_id=f"ddl-{digest}",
+                title="",
+                source="direct",
+                package_name=package_name,
+            )
+
         result = lookup(request.result_id)
         if result is None:
             raise HTTPException(status_code=404, detail="result_id inconnu : relancer une recherche")
+
+        # 2) Résultat DDL issu d'une recherche : JDownloader + historique URL.
+        if result.kind == "ddl":
+            page_same_as_download = bool(result.page_url) and (
+                normalize_download_url(result.url) == normalize_download_url(result.page_url)
+            )
+            if not result.url or page_same_as_download:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "résultat DDL sans lien de téléchargement réel "
+                        "(la fiche d'origine n'a pas livré de lien dl-protect) : "
+                        "grab refusé, aucun fichier n'a été écrit"
+                    ),
+                )
+            return _grab_ddl(
+                result.url,
+                result_id=result.result_id,
+                title=result.title,
+                source=result.source,
+                package_name=result.title,
+            )
+
+        # 3) Torrent : comportement inchangé du lot 1.
         if result.kind != "torrent":
-            raise HTTPException(status_code=400, detail="cette version ne route que les torrents")
+            raise HTTPException(status_code=400, detail=f"kind non routable: {result.kind}")
         if not (result.magnet or result.url):
             raise HTTPException(status_code=400, detail="résultat sans aimant ni URL de torrent")
 
@@ -239,6 +399,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 status="duplicate",
                 result_id=result.result_id,
                 title=existing["title"],
+                kind="torrent",
                 info_hash=result.info_hash,
                 target=existing["target"],
                 added_at=existing["added_at"],
@@ -266,6 +427,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 status="duplicate",
                 result_id=result.result_id,
                 title=exc.existing["title"],
+                kind="torrent",
                 info_hash=result.info_hash,
                 target=exc.existing["target"],
                 added_at=exc.existing["added_at"],
@@ -276,6 +438,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             status="added",
             result_id=result.result_id,
             title=row["title"],
+            kind="torrent",
             info_hash=result.info_hash or routed.get("hash") or None,
             target=row["target"],
             added_at=row["added_at"],

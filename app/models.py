@@ -8,7 +8,7 @@ import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +36,37 @@ def normalize_url(url: Optional[str]) -> Optional[str]:
     if not parsed.scheme or not parsed.netloc:
         return raw.lower() or None
     return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+
+
+_TRACKING_PARAMS = ("utm_", "fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref", "source")
+
+
+def normalize_download_url(url: Optional[str]) -> Optional[str]:
+    """Clé d'anti-doublon DDL : URL canonique, paramètres de traçage retirés.
+
+    Contrairement à :func:`normalize_url`, la query string est conservée (les
+    fiches DDL françaises utilisent ``?p=film&id=...``). Seuls les paramètres
+    de traçage, le fragment et la casse du schéma/hôte sont neutralisés ; les
+    paramètres restants sont triés pour rendre l'ordre indifférent.
+    """
+    if not url:
+        return None
+    raw = url.strip()
+    parsed = urlparse(raw)
+    if not parsed.scheme or not parsed.netloc:
+        return raw.lower() or None
+    query = []
+    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+        lowered = key.lower()
+        if lowered.startswith("utm_") or lowered in _TRACKING_PARAMS:
+            continue
+        query.append((key, value))
+    query.sort()
+    path = parsed.path.rstrip("/") or "/"
+    normalized = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{path}"
+    if query:
+        normalized += "?" + urlencode(query)
+    return normalized
 
 
 def canonical_info_hash(value: Optional[str]) -> Optional[str]:
@@ -94,6 +125,7 @@ class Result(BaseModel):
     quality: Optional[str] = None
     language: Optional[str] = None
     url: str = ""
+    page_url: Optional[str] = None
     magnet: Optional[str] = None
     info_hash: Optional[str] = None
     published_at: Optional[str] = None
@@ -112,7 +144,11 @@ class Result(BaseModel):
         elif self.magnet:
             key = f"magnet:{self.magnet}"
         else:
-            key = f"url:{self.url or normalize_title(self.title)}"
+            # Un résultat DDL sans lien direct garde la fiche d'origine comme
+            # identité : deux sites peuvent partager un titre, pas une page.
+            key = (
+                f"url:{self.source}:{self.url or self.page_url or normalize_title(self.title)}"
+            )
         return hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
 
     @property
@@ -131,7 +167,8 @@ class SearchRequest(BaseModel):
 
 
 class GrabRequest(BaseModel):
-    result_id: str
+    result_id: str = ""
+    url: Optional[str] = None
     target: Optional[str] = None
 
 
@@ -139,7 +176,9 @@ class GrabResponse(BaseModel):
     status: str
     result_id: str
     title: Optional[str] = None
+    kind: Optional[str] = None
     info_hash: Optional[str] = None
     target: Optional[str] = None
     added_at: Optional[str] = None
+    path: Optional[str] = None
     message: Optional[str] = None

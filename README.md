@@ -12,8 +12,57 @@ Le protocole de l'équipe de développement est dans [`CONTRIBUTING.md`](CONTRIB
 
 ## État
 
-Lot 1 (socle torrent) implémenté : recherche qBittorrent + Prowlarr, routeur
-torrent, historique SQLite et API HTTP.
+Lot 1 (socle torrent) : recherche qBittorrent + Prowlarr, routeur torrent,
+historique SQLite et API HTTP.
+
+Lot 2 (volet DDL) : trois parseurs de sites DDL français, routage vers
+JDownloader par fichier `.crawljob`, anti-doublon sur l'URL normalisée.
+Les sites sont choisis par un test de vivacité réel ; leurs domaines changent
+souvent, voir la section [Sources DDL](#sources-ddl).
+
+## Sources DDL
+
+Sélection faite le 4 décembre 2026 par requêtes HTTP réelles (User-Agent
+navigateur, sans navigateur headless). Critères : réponse 200, formulaire de
+recherche GET/POST simple, résultats présents dans le HTML, aucun mur
+JavaScript ni challenge anti-bot.
+
+| Site | Domaines essayés | Code HTTP constaté | Décision |
+|---|---|---|---|
+| Zone-Téléchargement | `.ws`, `.rest`, `.net`, `.show` | `000` (DNS/TLS) | écartés |
+| Zone-Téléchargement | `.meme` | `200` → redirige `.design` | écarté (redirection) |
+| Zone-Téléchargement | `.design`, `.cheap`, `.estate`, `.fitness`, `.rentals` | `200` | **retenu : `.design`** |
+| Extreme-Download | `.cx`, `.lol`, `.vet` | `000` | écartés |
+| Extreme-Download | `.top` | `200` page, recherche `403` Cloudflare « Just a moment… » | écarté (anti-bot) |
+| Extreme-Download | `.ws` | `200` mais redirection JavaScript `/lander` | écarté (mur JS) |
+| Extreme-Download | `.al` | `200`, site de streaming sans lien DDL | écarté (pas du DDL) |
+| Extreme-Download | `.design`, `.cheap`, `.estate`, `.fitness`, `.rentals` | `200` | **retenu : `.design`** |
+| Annuaire-Téléchargement | `.bid`, `.moe`, `.day`, `.life` | `000` | écartés |
+| Annuaire-Téléchargement | `.cfd`, `.click` | `200` mais domaine parqué (`ww17.…`, aucun titre) | écartés |
+| Annuaire-Téléchargement | `.design`, `.cheap`, `.estate`, `.fitness`, `.rentals` | `200` | **retenu : `.design`** |
+| Wawacity | `.best`, `.lol`, `.vip`, `.one`, `.city` | `000` | écartés |
+| Wawacity | `.ec` | `200`, autre site de streaming anglophone | écarté |
+| Wawacity | `.design` (via `.cfd`, `.cheap`, `.rentals`) | `200`, formulaire présent mais la recherche ne renvoie aucun résultat | écarté (recherche inopérante) |
+| Tirexo | `tirexo.com` | `410` → `hydracker.ws` | écarté (devenu tracker torrent) |
+| Hydracker | `.ws` | `200`, recherche POST `torrentSearch` | écarté (torrent, pas DDL) |
+| ZT-ZA | `zone-annuaire.design` | `200` | écarté (clone du même backend ZT) |
+
+Parseurs livrés (un fichier par site, interface commune `DdlSource`) :
+
+- `zone_telechargement` — `GET /?p=films&search=<q>`, blocs `div.cover_global`.
+- `extreme_down` — même recherche, liens `a.top-last.thumbnails`.
+- `annuaire_telechargement` — même recherche, cartes `div.statcard-fiche`.
+
+Chaque parseur extrait `title`, l'URL de la fiche, `quality` et la langue quand
+elle est dans la liste. Pour les six premiers résultats, la fiche est lue en
+parallèle (bornée) pour extraire le premier lien `dl-protect.link` réel (les
+liens premium `rqts-url` sont ignorés), la taille (`700 Mo` → octets) et la
+langue. `url` ne porte qu'un lien de téléchargement réel ; `page_url` la fiche
+d'origine. Un résultat non enrichi garde `url` vide et `/grab` le refuse en
+`422` (aucun `.crawljob` écrit), plutôt que d'envoyer la page HTML à
+JDownloader. Un parseur qui échoue est isolé : les autres sources répondent
+quand même et `/sources` le montre en `status: "error"`.
+
 
 ## Prérequis qBittorrent
 
@@ -49,6 +98,9 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `QBIT_SAVEPATH` | Dossier d'enregistrement passé à qBittorrent | vide (défaut qBittorrent) |
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
 | `QBIT_GRAB_TIMEOUT` | Attente max. (s) de l'apparition d'un torrent après un grab plugin | `15` |
+| `JD_WATCH_DIR` | Dossier surveillé par JDownloader (FolderWatch) ; vide = envoi DDL désactivé | vide |
+| `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
+| `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
 | `PORT` | Port d'écoute HTTP | `8089` |
 | `HOST` | Adresse d'écoute HTTP | `0.0.0.0` |
 
@@ -62,6 +114,7 @@ pip install -r requirements.txt
 export QBIT_URL=http://127.0.0.1:8080 QBIT_USER=admin QBIT_PASS=...
 export PROWLARR_URL=http://127.0.0.1:9696 PROWLARR_API_KEY=...
 export DLHUB_DB_PATH=./dlhub.db
+export JD_WATCH_DIR=/chemin/vers/jdownloader/watch
 export PORT=8089
 
 python -m app.main
@@ -84,6 +137,16 @@ curl -s -X POST http://localhost:8089/grab \
   -H 'Content-Type: application/json' \
   -d '{"result_id":"<result_id>"}'
 
+# Envoi d'un lien DDL direct : aucun result_id, routage JDownloader
+curl -s -X POST http://localhost:8089/grab \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://dl-protect.link/xxxx?fn=..."}'
+
+# Recherche restreinte au DDL
+curl -s -X POST http://localhost:8089/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"matrix","kind":"ddl"}'
+
 # Historique (30 derniers par défaut, plus récent d'abord)
 curl -s 'http://localhost:8089/history?limit=30'
 
@@ -96,6 +159,46 @@ Une source en erreur n'interrompt jamais la recherche : les résultats des autre
 sources sont renvoyés avec HTTP 200, et l'échec apparaît dans `/health` et
 `/sources` (`status: "error"`, `last_error`).
 
+## Routage DDL et limites connues
+
+Un `POST /grab` avec `{"url": "..."}` n'a besoin d'aucune recherche : l'URL est
+normalisée (hôte/schéma en minuscules, paramètres de traçage retirés, fragment
+supprimé, paramètres restants triés), puis écrite dans un `.crawljob`. Une URL
+de fiche de site DDL (domaine `zone-telechargement`/`extreme-down`/
+`annuaire-telechargement`) est refusée en HTTP 422 : ce n'est pas un lien de
+téléchargement, rien n'est écrit.
+
+```
+text=<url>
+packageName=<titre>
+autoStart=TRUE
+comment=dl-hub <id>
+```
+
+L'écriture est atomique (fichier temporaire dans le même dossier puis
+`os.replace`) et le fichier final est en `0644` pour rester lisible par un
+JDownloader tournant sous un autre UID. Le nom est horodaté avec un suffixe
+aléatoire. Si `JD_WATCH_DIR` est vide ou n'existe pas, l'envoi est refusé
+explicitement (HTTP 400). Après écriture, le service attend la disparition du
+fichier pendant `JD_CONSUME_TIMEOUT` ; s'il est toujours là, l'API renvoie
+HTTP 502 et l'historique porte `status: "failed"` pour cet envoi. Un second
+envoi de la même URL après un succès (casse, `utm_*`, `fbclid`, fragment)
+renvoie `status: "duplicate"` avec la date du premier envoi, sans créer de
+second fichier. Un envoi `failed` n'est pas un doublon : un nouvel essai
+réécrit un `.crawljob` et remplace la ligne d'historique.
+
+**Limite de vérification (honnête)** : le conteneur de développement de dl-hub
+ne voit pas `/mnt/user`, donc la consommation réelle par un JDownloader en
+production n'a pas pu être observée. Les tests et la vérification de bout en
+bout utilisent un dossier temporaire local et un consommateur simulé qui copie
+puis supprime les `.crawljob`. Restent à vérifier côté déploiement : montage
+effectif de `JD_WATCH_DIR` dans le conteneur, activation du FolderWatch dans
+JDownloader, et apparition du paquet dans JDownloader. Les liens extraits sont
+des liens `dl-protect.link` : JDownloader doit avoir le plugin correspondant
+(et la résolution peut demander un captcha, comme dans un navigateur). Les
+domaines DDL changent souvent ; un parseur cassé est isolé mais doit être mis
+à jour manuellement (lot 3).
+
 ## Tests
 
 ```bash
@@ -104,4 +207,6 @@ python -m pytest -q
 
 Les tests d'intégration démarrent de faux serveurs HTTP locaux (aucun accès
 réseau externe). Les tests e2e réels sont sautés automatiquement si `QBIT_URL`
-ou `PROWLARR_URL` ne sont pas définis.
+ou `PROWLARR_URL` ne sont pas définis. Les parseurs DDL sont testés hors réseau
+sur des pages HTML réelles figées dans `tests/fixtures/ddl/` ; le test de
+vivacité réel se lance avec `DLHUB_LIVE_TESTS=1 python -m pytest tests/test_lot2.py -q`.

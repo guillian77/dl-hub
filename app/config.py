@@ -34,6 +34,9 @@ class Settings:
     search_timeout: float = 20.0
     grab_timeout: float = 15.0
     host: str = "0.0.0.0"
+    jd_watch_dir: str = ""
+    jd_consume_timeout: float = 60.0
+    ddl_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -54,6 +57,12 @@ class Settings:
             # Attente bornée de l'apparition du torrent après un grab plugin.
             grab_timeout=float(_env("QBIT_GRAB_TIMEOUT", default="15")),
             host=_env("HOST", default="0.0.0.0"),
+            # Dossier surveillé par JDownloader (FolderWatch). Vide = DDL
+            # désactivé côté envoi, les parseurs restent interrogeables.
+            jd_watch_dir=_env("JD_WATCH_DIR"),
+            jd_consume_timeout=float(_env("JD_CONSUME_TIMEOUT", default="60")),
+            # Permet de couper les trois parseurs DDL (tests, déploiement).
+            ddl_enabled=_env("DDL_ENABLED", default="1").lower() not in {"0", "false", "no", "off"},
         )
 
     @property
