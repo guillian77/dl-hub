@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -135,12 +135,82 @@ def grab_problem(result: dict[str, Any]) -> Optional[str]:
     return f"Type non envoyable ({kind or 'inconnu'})."
 
 
+# Seuls ces schémas peuvent devenir un lien de fiche. ``magnet:``,
+# ``javascript:``, ``data:`` et consorts sont écartés avant le rendu.
+_PAGE_SCHEMES = {"http", "https"}
+
+# Un ``url`` sans ``page_url`` n'est utilisé comme fiche que s'il ne s'agit
+# visiblement pas d'un fichier ou d'un lien de téléchargement direct.
+_DIRECT_LINK_SUFFIXES = (
+    ".torrent", ".zip", ".rar", ".7z", ".iso", ".mkv", ".mp4", ".avi",
+    ".wmv", ".mp3", ".flac", ".m4a", ".pdf", ".exe", ".nfo", ".srt", ".ass",
+)
+_DIRECT_LINK_MARKERS = ("dl-protect",)
+
+# Caractères refusés dans une URL de fiche : guillemets, chevrons, espace et
+# contrôles. Une URL légitime les percent-encode ; leur présence brute est le
+# signe d'une valeur forgée, on ne produit alors aucun lien.
+_FORBIDDEN_URL_CHARS = set('"\'<>`') | {" ", "\t", "\r", "\n"}
+
+
+def _http_page_url(value: Any) -> Optional[str]:
+    """URL de fiche utilisable en ``href``, ou ``None``.
+
+    Rejette tout ce qui n'est pas une URL http(s) absolue dotée d'un hôte :
+    aimants, liens relatifs, schémas actifs (``javascript:``, ``data:``) et
+    valeurs contenant un caractère de contrôle ou de quoting HTML. La valeur
+    d'origine est renvoyée telle quelle (pas de normalisation d'une URL
+    signée) ; le gabarit se charge de l'échappement HTML.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate or any(ord(char) < 0x20 or ord(char) == 0x7F for char in candidate):
+        return None
+    if any(char in _FORBIDDEN_URL_CHARS for char in candidate):
+        return None
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in _PAGE_SCHEMES or not parsed.netloc:
+        return None
+    return candidate
+
+
+def _looks_like_direct_download(url: str) -> bool:
+    """Vrai pour un lien de fichier ou un lien de téléchargement direct."""
+    parsed = urlsplit(url)
+    path = parsed.path.lower()
+    if path.endswith(_DIRECT_LINK_SUFFIXES):
+        return True
+    lowered = f"{parsed.netloc.lower()}{path}"
+    return any(marker in lowered for marker in _DIRECT_LINK_MARKERS)
+
+
+def page_link(result: dict[str, Any]) -> Optional[str]:
+    """Lien vers la fiche d'origine, ou ``None`` s'il n'y a pas de page.
+
+    Priorité à ``page_url`` (la fiche), puis à ``url`` quand c'est une page
+    http(s) et non un aimant ou un lien de téléchargement direct.
+    """
+    page = _http_page_url(result.get("page_url"))
+    if page:
+        return page
+    url = _http_page_url(result.get("url"))
+    if not url or _looks_like_direct_download(url):
+        return None
+    return url
+
+
 def _decorate(result: dict[str, Any]) -> dict[str, Any]:
     problem = grab_problem(result)
     return {
         **result,
         "grabable": problem is None,
         "grab_problem": problem,
+        "page_link": page_link(result),
+        "site_label": (result.get("engine") or "").strip() or (result.get("source") or "—"),
         "size_h": human_size(result.get("size")),
         "seeders_h": "—" if result.get("seeders") is None else str(result["seeders"]),
         "language_h": LANGUAGE_LABELS.get(result.get("language") or "", result.get("language") or "—"),

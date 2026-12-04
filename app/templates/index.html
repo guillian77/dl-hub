@@ -56,6 +56,7 @@
             <th class="num">Seeders</th>
             <th class="num">Taille</th>
             <th>Source</th>
+            <th>Page</th>
             <th>Qualité</th>
             <th>Langue</th>
             <th>Action</th>
@@ -74,6 +75,14 @@
             <td class="num" data-label="Seeders">{{ r.seeders_h }}</td>
             <td class="num" data-label="Taille">{{ r.size_h }}</td>
             <td data-label="Source">{{ r.source }}</td>
+            <td data-label="Page">
+              {% if r.page_link %}
+                <a class="page-link" href="{{ r.page_link }}" target="_blank" rel="noopener noreferrer"
+                   title="Voir la fiche sur {{ r.site_label }}">{{ r.site_label }}</a>
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
             <td data-label="Qualité">{{ r.quality|dash }}</td>
             <td data-label="Langue">{{ r.language_h }}</td>
             <td class="grab-cell" data-label="Action">

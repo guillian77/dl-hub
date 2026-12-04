@@ -27,7 +27,7 @@ from app.history import History  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import GrabRequest, GrabResponse, Result, SearchRequest  # noqa: E402
 from app.sources.base import SourceRegistry  # noqa: E402
-from app.web import create_web_router, grab_problem, human_size  # noqa: E402
+from app.web import create_web_router, grab_problem, human_size, page_link  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +254,130 @@ def test_erreur_de_recherche_affichee_sans_500(web: WebFixture) -> None:
     response = TestClient(app).get("/ui/search", params={"q": "dune"})
     assert response.status_code == 200
     assert "explos" in response.text
+
+
+# ---------------------------------------------------------------------------
+# Colonne « Page » : lien vers la fiche d'origine (lot 5, issue #52)
+# ---------------------------------------------------------------------------
+
+
+def test_colonne_page_lien_fiche_avec_nom_du_moteur(web: WebFixture) -> None:
+    web.results = [
+        result(
+            "Dune Part Two 2024 MULTI 1080p",
+            page_url="https://fiche.test/dune-part-two-2024",
+            engine="eztv",
+        )
+    ]
+    body = web.client.get("/ui/search", params={"q": "dune"}).text
+    assert "<th>Page</th>" in body
+    assert 'href="https://fiche.test/dune-part-two-2024"' in body
+    assert 'target="_blank"' in body
+    assert 'rel="noopener noreferrer"' in body
+    assert ">eztv</a>" in body
+
+
+def test_page_utilise_page_url_et_pas_le_lien_ddl_direct(web: WebFixture) -> None:
+    web.results = [
+        result(
+            "Film DDL",
+            kind="ddl",
+            source="zone_telechargement",
+            url="https://dl-protect.link/abc123",
+            page_url="https://zone-telechargement.test/film/42",
+            magnet=None,
+            info_hash=None,
+            seeders=None,
+        )
+    ]
+    body = web.client.get("/ui/search", params={"q": "film", "kind": "ddl"}).text
+    assert 'href="https://zone-telechargement.test/film/42"' in body
+    assert "dl-protect.link" not in body
+    assert ">zone_telechargement</a>" in body
+
+
+def test_aimant_sans_page_n_affiche_aucun_lien(web: WebFixture) -> None:
+    web.results = [
+        result(
+            "Torrent sans fiche",
+            url="magnet:?xt=urn:btih:" + "b" * 40,
+            magnet="magnet:?xt=urn:btih:" + "b" * 40,
+            page_url=None,
+            engine="torrentgalaxy",
+        )
+    ]
+    body = web.client.get("/ui/search", params={"q": "torrent"}).text
+    assert "Torrent sans fiche" in body
+    assert "magnet:" not in body
+    assert "<th>Page</th>" in body
+    assert 'data-label="Page"' in body
+
+
+def test_lien_direct_sans_page_n_affiche_aucun_lien(web: WebFixture) -> None:
+    web.results = [
+        result(
+            "Torrent direct",
+            url="https://cdn.test/fichiers/film.torrent",
+            magnet=None,
+            info_hash=None,
+            page_url=None,
+            engine="limetorrents",
+        ),
+        result(
+            "DDL direct",
+            kind="ddl",
+            source="extreme_down",
+            url="https://dl-protect.link/xyz",
+            magnet=None,
+            info_hash=None,
+            page_url=None,
+            seeders=None,
+        ),
+    ]
+    body = web.client.get("/ui/search", params={"q": "film"}).text
+    assert 'href="https://cdn.test/fichiers/film.torrent"' not in body
+    assert 'href="https://dl-protect.link/xyz"' not in body
+    assert ">limetorrents</a>" not in body
+
+
+def test_engine_absent_retombe_sur_source(web: WebFixture) -> None:
+    web.results = [
+        result("Sans moteur", page_url="https://fiche.test/sans-moteur", engine=None)
+    ]
+    body = web.client.get("/ui/search", params={"q": "sans"}).text
+    assert 'href="https://fiche.test/sans-moteur"' in body
+    assert ">prowlarr</a>" in body
+
+
+def test_page_url_non_http_ou_avec_guillemets_jamais_active(web: WebFixture) -> None:
+    web.results = [
+        result("Script", page_url="javascript:alert(1)", url="", magnet=None, info_hash=None),
+        result(
+            "Guillemets",
+            page_url='https://fiche.test/a" onmouseover="alert(1)',
+            url="",
+            magnet=None,
+            info_hash=None,
+        ),
+    ]
+    body = web.client.get("/ui/search", params={"q": "x"}).text
+    assert "javascript:" not in body
+    assert 'href="javascript' not in body
+    assert "fiche.test" not in body
+    assert 'class="page-link"' not in body
+    assert ">prowlarr</a>" not in body
+
+
+def test_page_link_filtre_les_schemas_et_liens_directs() -> None:
+    assert page_link({"page_url": "https://ok.test/f/1"}) == "https://ok.test/f/1"
+    assert page_link({"page_url": None, "url": "http://ok.test/page"}) == "http://ok.test/page"
+    assert page_link({"page_url": "javascript:alert(1)"}) is None
+    assert page_link({"page_url": "magnet:?xt=urn:btih:" + "c" * 40}) is None
+    assert page_link({"url": "https://cdn.test/x.torrent"}) is None
+    assert page_link({"url": "https://dl-protect.link/x"}) is None
+    assert page_link({"url": "ftp://ok.test/f"}) is None
+    assert page_link({"page_url": 'https://ok.test/a" onmouseover="x'}) is None
+    assert page_link({"page_url": "https://ok.test/a<b>"}) is None
 
 
 # ---------------------------------------------------------------------------
