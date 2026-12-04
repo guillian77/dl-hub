@@ -1,6 +1,10 @@
-fastapi>=0.110
-httpx>=0.27
-uvicorn>=0.27
-selectolax>=1.0
-pytest>=8
-jinja2>=3.1
+# Versions épinglées : une résolution flottante a déjà cassé la CI
+# (fastapi 0.165.1 + opentelemetry-api installés par le runner faisaient
+# planter le middleware de télémétrie au premier appel).
+fastapi==0.115.6
+starlette==0.41.3
+httpx==0.28.1
+uvicorn==0.34.0
+selectolax==0.3.27
+jinja2==3.1.5
+pytest==8.3.4
