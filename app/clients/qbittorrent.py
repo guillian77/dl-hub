@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from typing import Any, Optional
 
@@ -335,23 +337,149 @@ class QbitClient:
         urls: str,
         savepath: Optional[str] = None,
         category: Optional[str] = None,
-    ) -> None:
+        *,
+        timeout: Optional[float] = None,
+        poll_interval: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Ajoute un torrent et vérifie qu'il apparaît réellement.
+
+        qBittorrent 4.x répond le texte ``Ok.``, 5.x (WebAPI >= 2.11) un corps
+        JSON ``{"added_torrent_ids": [...], "success_count": ..., ...}``. Dans
+        les deux cas le code HTTP reste 200 même quand rien n'est ajouté : on
+        relève les hashes avant l'appel, on interprète la réponse, puis on
+        attend (durée bornée) que le hash annoncé — ou, faute d'identifiant,
+        un nouveau torrent — soit visible dans ``/torrents/info``.
+
+        Retourne l'entrée ``/torrents/info`` du torrent ajouté. Lève
+        :class:`QbitError` si l'ajout est refusé ou non confirmé, en citant le
+        corps brut tronqué.
+        """
+        wait = self._add_timeout if timeout is None else timeout
+        interval = self._poll_interval if poll_interval is None else poll_interval
+        before = {_hash_of(torrent) for torrent in self.torrents_info()}
+
         data: dict[str, str] = {"urls": urls}
         if savepath:
             data["savepath"] = savepath
         if category:
             data["category"] = category
         response = self._request("POST", "/api/v2/torrents/add", data=data)
+        raw = _truncate(response.text.strip())
         if response.status_code != 200:
-            raise QbitError(f"torrents/add: HTTP {response.status_code}")
-        if response.text.strip() not in ("Ok.", ""):
-            raise QbitError(f"torrents/add refusé: {response.text.strip()}")
+            suffix = f": {raw}" if raw else ""
+            raise QbitError(f"torrents/add: HTTP {response.status_code}{suffix}")
+
+        expected = _parse_add_response(response) or _hashes_from_urls(urls)
+        if expected:
+            return self._wait_for_hashes(expected, wait, interval, raw)
+        return self._wait_for_new_torrents_after_add(before, wait, interval, raw)
+
+    def _wait_for_hashes(
+        self, hashes: list[str], wait: float, interval: float, raw: str
+    ) -> dict[str, Any]:
+        """Attend que les hashes annoncés soient visibles dans /torrents/info."""
+        deadline = time.monotonic() + wait
+        while True:
+            by_hash = {_hash_of(t): t for t in self.torrents_info()}
+            if all(h in by_hash for h in hashes):
+                return by_hash[hashes[0]]
+            if time.monotonic() >= deadline:
+                missing = [h for h in hashes if h not in by_hash]
+                raise QbitError(
+                    "torrents/add: hash(s) absent(s) de /torrents/info après "
+                    f"{wait:g} s: {missing} (réponse qBittorrent: {raw})"
+                )
+            time.sleep(interval)
+
+    def _wait_for_new_torrents_after_add(
+        self, before: set[str], wait: float, interval: float, raw: str
+    ) -> dict[str, Any]:
+        """Repli 4.x : attend l'apparition d'un hash absent de l'état initial."""
+        deadline = time.monotonic() + wait
+        while True:
+            added = [
+                t for t in self.torrents_info() if _hash_of(t) and _hash_of(t) not in before
+            ]
+            if added:
+                return added[0]
+            if time.monotonic() >= deadline:
+                raise QbitError(
+                    "torrents/add: aucun nouveau torrent dans /torrents/info "
+                    f"après {wait:g} s (réponse qBittorrent: {raw})"
+                )
+            time.sleep(interval)
 
     def torrents_info(self) -> list[dict[str, Any]]:
         response = self._request("GET", "/api/v2/torrents/info")
         if response.status_code != 200:
             raise QbitError(f"torrents/info: HTTP {response.status_code}")
         return list(response.json() or [])
+
+
+_MAGNET_BTIH = re.compile(r"xt=urn:btih:([0-9a-zA-Z]{32,40})", re.IGNORECASE)
+_RAW_BODY_LIMIT = 300
+
+
+def _truncate(text: str, limit: int = _RAW_BODY_LIMIT) -> str:
+    """Corps brut borné : assez pour diagnostiquer, jamais un mur de texte."""
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "…"
+
+
+def _as_count(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parse_add_response(response: httpx.Response) -> list[str]:
+    """Interprète la réponse de ``torrents/add``.
+
+    Retourne la liste des hashes annoncés par qBittorrent 5.x (vide pour le
+    format 4.x ``Ok.``). Lève :class:`QbitError` si l'ajout est refusé, en
+    incluant le corps brut tronqué.
+    """
+    body = (response.text or "").strip()
+    # 4.x : texte « Ok. » (5.x peut aussi répondre vide sur certains builds).
+    if body in ("", "Ok."):
+        return []
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise QbitError(
+            f"torrents/add refusé: corps inattendu {_truncate(body)!r}"
+        ) from None
+    if not isinstance(payload, dict):
+        raise QbitError(f"torrents/add refusé: corps JSON inattendu {_truncate(body)!r}")
+
+    added = [
+        str(item).lower()
+        for item in (payload.get("added_torrent_ids") or [])
+        if item
+    ]
+    success = _as_count(payload.get("success_count"))
+    failure = _as_count(payload.get("failure_count"))
+    pending = _as_count(payload.get("pending_count"))
+    if success >= 1 or added:
+        return added
+    raise QbitError(
+        "torrents/add refusé: success_count="
+        f"{success}, failure_count={failure}, pending_count={pending}, "
+        f"corps={_truncate(body)!r}"
+    )
+
+
+def _hashes_from_urls(urls: str) -> list[str]:
+    """Hashes connus d'avance : un aimant porte son infohash en clair."""
+    if not urls.lower().startswith("magnet:"):
+        return []
+    # Import local : le client reste utilisable sans charger les modèles.
+    from app.models import canonical_info_hash
+
+    hashes = (canonical_info_hash(match) for match in _MAGNET_BTIH.findall(urls))
+    return [info_hash for info_hash in hashes if info_hash]
 
 
 def _hash_of(torrent: dict[str, Any]) -> str:
