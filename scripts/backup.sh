@@ -16,11 +16,27 @@
 set -eu
 
 DB="${DLHUB_DB_PATH:-/data/dlhub.db}"
-DEST="${1:-${BACKUP_DIR:-/data/backups}}"
+
+# Lancé depuis l'hôte (cas documenté dans docs/INSTALL.md), /data n'existe pas.
+# Repli sur le dossier appdata du dépôt (déploiement docker compose) avant
+# d'échouer avec la marche à suivre.
+if [ ! -f "$DB" ]; then
+    SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+    for candidate in "$SCRIPT_DIR/../appdata/dlhub.db"; do
+        if [ -f "$candidate" ]; then
+            DB="$candidate"
+            break
+        fi
+    done
+fi
+
+DEST="${1:-${BACKUP_DIR:-$(dirname -- "$DB")/backups}}"
 KEEP="${BACKUP_KEEP:-7}"
 
 if [ ! -f "$DB" ]; then
     echo "backup: base introuvable: $DB" >&2
+    echo "backup: renseignez DLHUB_DB_PATH (ex. DLHUB_DB_PATH=/mnt/user/appdata/dl-hub/dlhub.db $0 [dossier_destination])" >&2
+    echo "backup: ou lancez le script dans le conteneur, où /data/dlhub.db existe." >&2
     exit 1
 fi
 
