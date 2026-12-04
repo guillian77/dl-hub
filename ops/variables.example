@@ -1,0 +1,9 @@
+# Copier vers ~/dl-hub.env et renseigner. Aucune valeur n'est versionnée.
+DLHUB_URL=http://<hôte-du-conteneur>:8089
+QBIT_URL=http://<hôte-qbittorrent>:8080
+QBIT_USER=
+QBIT_PASS=
+PROWLARR_URL=
+PROWLARR_API_KEY=
+MAINTENANCE_TOKEN=
+JD_WATCH_DIR=

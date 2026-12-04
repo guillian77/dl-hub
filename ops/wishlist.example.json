@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "exemple-serie-s01",
+      "label": "Une série S01",
+      "query": "une serie s01 french",
+      "season": "s01",
+      "kind": "torrent",
+      "min_seeders": 2,
+      "allow_ddl": false,
+      "done": false
+    }
+  ]
+}
