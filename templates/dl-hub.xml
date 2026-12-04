@@ -9,9 +9,9 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/guillian77/dl-hub/issues</Support>
   <Project>https://github.com/guillian77/dl-hub</Project>
-  <Overview>Recherche unifiée torrent (plugins qBittorrent, Prowlarr) et DDL, puis routage automatique vers qBittorrent ou le dossier surveillé de JDownloader. Historique SQLite anti-doublon et maintenance des sources. API HTTP sur le port 8089, état exposé sur /health.</Overview>
+  <Overview>Recherche unifiée torrent (plugins qBittorrent, Prowlarr) et DDL, puis routage automatique vers qBittorrent ou le dossier surveillé de JDownloader. Historique SQLite anti-doublon et maintenance des sources. API HTTP sur le port 8089, canonique sous /api, état exposé sur /api/health ; interface web sous /ui.</Overview>
   <Category>Downloaders: Tools:</Category>
-  <WebUI>http://[IP]:[PORT:8089]/health</WebUI>
+  <WebUI>http://[IP]:[PORT:8089]/api/health</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/guillian77/dl-hub/master/templates/dl-hub.png</Icon>
   <ExtraParams/>
@@ -21,7 +21,7 @@
   <DonateText/>
   <DonateLink/>
 
-  <Config Name="Port WebUI" Target="8089" Default="8089" Mode="tcp" Description="Port HTTP de l'API dl-hub (healthcheck et API)." Type="Port" Display="always" Required="true" Mask="false">8089</Config>
+  <Config Name="Port WebUI" Target="8089" Default="8089" Mode="tcp" Description="Port HTTP de dl-hub (API sous /api, interface web sous /ui, healthcheck)." Type="Port" Display="always" Required="true" Mask="false">8089</Config>
 
   <Config Name="Appdata (base SQLite)" Target="/data" Default="/mnt/user/appdata/dl-hub" Mode="rw" Description="Dossier persistant : contient dlhub.db (historique anti-doublon). Sauvegarder ce dossier." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dl-hub</Config>
   <Config Name="Dossier de veille JDownloader" Target="/watch" Default="/mnt/user/appdata/jdownloader/watch" Mode="rw" Description="Doit être le dossier FolderWatch configuré dans JDownloader (lecture-écriture). dl-hub y dépose les fichiers .crawljob." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/jdownloader/watch</Config>
@@ -41,7 +41,7 @@
   <Config Name="Clé API Prowlarr" Target="PROWLARR_API_KEY" Default="" Mode="" Description="Clé d'API Prowlarr (Settings > General)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 
   <Config Name="Dossier surveillé (conteneur)" Target="JD_WATCH_DIR" Default="/watch" Mode="" Description="Chemin interne du FolderWatch JDownloader. Doit correspondre au montage /watch." Type="Variable" Display="advanced" Required="false" Mask="false">/watch</Config>
-  <Config Name="Veille stricte" Target="JD_WATCH_STRICT" Default="0" Mode="" Description="1 = refuser de démarrer si JD_WATCH_DIR n'est pas un vrai point de montage. 0 = avertir et laisser /readyz passer en 503 (healthcheck unhealthy)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
-  <Config Name="Jeton de maintenance" Target="MAINTENANCE_TOKEN" Default="" Mode="" Description="Jeton Bearer exigé sur POST /maintenance/run. Vide = endpoint désactivé (404)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Veille stricte" Target="JD_WATCH_STRICT" Default="0" Mode="" Description="1 = refuser de démarrer si JD_WATCH_DIR n'est pas un vrai point de montage. 0 = avertir et laisser /api/readyz passer en 503 (healthcheck unhealthy)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+  <Config Name="Jeton de maintenance" Target="MAINTENANCE_TOKEN" Default="" Mode="" Description="Jeton Bearer exigé sur POST /api/maintenance/run. Vide = endpoint désactivé (404)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Sources de plugins" Target="PLUGIN_SOURCES" Default="" Mode="" Description="URL de fichiers .py de plugins qBittorrent, séparées par des virgules. Vide = liste par défaut du code." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 </Container>

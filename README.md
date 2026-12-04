@@ -66,10 +66,10 @@ elle est dans la liste. Pour les six premiers résultats, la fiche est lue en
 parallèle (bornée) pour extraire le premier lien `dl-protect.link` réel (les
 liens premium `rqts-url` sont ignorés), la taille (`700 Mo` → octets) et la
 langue. `url` ne porte qu'un lien de téléchargement réel ; `page_url` la fiche
-d'origine. Un résultat non enrichi garde `url` vide et `/grab` le refuse en
+d'origine. Un résultat non enrichi garde `url` vide et `/api/grab` le refuse en
 `422` (aucun `.crawljob` écrit), plutôt que d'envoyer la page HTML à
 JDownloader. Un parseur qui échoue est isolé : les autres sources répondent
-quand même et `/sources` le montre en `status: "error"`.
+quand même et `/api/sources` le montre en `status: "error"`.
 
 
 ## Maintenance automatique
@@ -103,8 +103,8 @@ Deux pièges vérifiés sur qBittorrent 5.3.1 / WebAPI 2.16.2 :
   réinstallerait le plugin en croyant à une mise à jour.
 
 Le rapport de passe (`installed` / `updated` / `unchanged` / `failed`, plus le
-détail par URL) est renvoyé par `POST /maintenance/run?job=plugins` et conservé
-dans `/health`.
+détail par URL) est renvoyé par `POST /api/maintenance/run?job=plugins` et conservé
+dans `/api/health`.
 
 ### 2. Vivacité des sources
 
@@ -129,7 +129,7 @@ Trois verdicts, jamais confondus :
   alertes Prowlarr. C'est le cas « le site est vivant, le parseur est cassé » ;
 - `error` : injoignable (DNS, TLS, délai dépassé, connexion refusée).
 
-`GET /sources` expose pour chaque source `status`, `last_error` (message court,
+`GET /api/sources` expose pour chaque source `status`, `last_error` (message court,
 y compris pour `degraded`), `last_checked` (ISO 8601 UTC), `last_latency_ms` et
 `last_result_count` (résultats de la dernière recherche ; ceux de la recherche
 de référence pour les sources qui en font une). Une
@@ -154,14 +154,14 @@ asyncio par passe au démarrage de l'application et l'arrête avec elle :
 - `stop()` réveille les boucles, borne l'attente et annule ce qui reste :
   l'arrêt de l'application ne laisse pas de tâche orpheline.
 
-`GET /health` expose `maintenance.jobs.<job>.last_run` et `next_run` (ISO 8601
+`GET /api/health` expose `maintenance.jobs.<job>.last_run` et `next_run` (ISO 8601
 UTC), plus `last_status`, `last_duration_ms`, `runs`, `failures`, `skipped` et
 le dernier rapport. `MAINTENANCE_ENABLED=0` coupe tout (les endpoints répondent
 alors `503`).
 
 ### Déclenchement manuel protégé
 
-`POST /maintenance/run` lance une passe immédiatement (diagnostic, cron
+`POST /api/maintenance/run` lance une passe immédiatement (diagnostic, cron
 externe). Il est protégé par un jeton partagé :
 
 - `MAINTENANCE_TOKEN` renseigné → en-tête obligatoire
@@ -171,12 +171,12 @@ externe). Il est protégé par un jeton partagé :
   Aucun déclencheur n'est ouvert par défaut sur une application qui écoute
   `0.0.0.0`. Définir un jeton est donc obligatoire pour utiliser le cron.
 
-`GET /health` et `GET /sources` restent **publics** : ils ne font que lire un
+`GET /api/health` et `GET /api/sources` restent **publics** : ils ne font que lire un
 état déjà calculé, sans lancer d'action ni toucher qBittorrent.
 
-`GET /health` répond **toujours** `200` (rapport complet dans le corps :
+`GET /api/health` répond **toujours** `200` (rapport complet dans le corps :
 `status`, `sources`, `maintenance`). La sonde de disponibilité utilisée par le
-HEALTHCHECK est `GET /readyz` : `200` quand tout est prêt, `503` dès qu'une
+HEALTHCHECK est `GET /api/readyz` : `200` quand tout est prêt, `503` dès qu'une
 source configurée est en `error`/`degraded` ou que `/watch` n'est pas un vrai
 point de montage. Son corps porte un tableau `problems` qui nomme la cause.
 Une source configurée mais jamais sondée (`unknown`) ne bloque pas : le premier
@@ -196,7 +196,7 @@ démarrage reste possible.
   les sélecteurs se mettent à jour à la main.
 - **Le montage `JD_WATCH_DIR` et le FolderWatch JDownloader** (voir plus bas).
 - **L'alerte** : dl-hub ne poste rien sur Discord. Un cron Hermes lit
-  `/health` et décide de la notification.
+  `/api/health` et décide de la notification.
 
 ## Prérequis qBittorrent
 
@@ -233,11 +233,11 @@ Tout vient de l'environnement, aucun identifiant n'est stocké dans le code.
 | `QBIT_CATEGORY` | Catégorie qBittorrent appliquée aux ajouts | `dl-hub` |
 | `QBIT_GRAB_TIMEOUT` | Attente max. (s) de l'apparition d'un torrent après un grab plugin | `15` |
 | `JD_WATCH_DIR` | Dossier surveillé par JDownloader (FolderWatch) ; vide = envoi DDL désactivé | vide |
-| `JD_WATCH_STRICT` | `1` = refuser de démarrer si `JD_WATCH_DIR` n'est pas un vrai point de montage ; `0` = avertir et passer `/readyz` en `503` | `0` |
+| `JD_WATCH_STRICT` | `1` = refuser de démarrer si `JD_WATCH_DIR` n'est pas un vrai point de montage ; `0` = avertir et passer `/api/readyz` en `503` | `0` |
 | `JD_CONSUME_TIMEOUT` | Attente max. (s) de la disparition d'un `.crawljob` | `60` |
 | `DDL_ENABLED` | Active (`1`) ou coupe (`0`) les trois parseurs DDL | `1` |
 | `MAINTENANCE_ENABLED` | Active (`1`) ou coupe (`0`) le planificateur interne | `1` |
-| `MAINTENANCE_TOKEN` | Jeton exigé (`Authorization: Bearer`) sur `POST /maintenance/run` ; vide = endpoint désactivé (`404`) | vide |
+| `MAINTENANCE_TOKEN` | Jeton exigé (`Authorization: Bearer`) sur `POST /api/maintenance/run` ; vide = endpoint désactivé (`404`) | vide |
 | `PLUGIN_SOURCES` | URL de fichiers `.py` de plugins, séparées par des virgules | dépôt officiel + dépôt communautaire (voir `app/config.py`) |
 | `PLUGIN_REFRESH_INTERVAL_HOURS` | Intervalle de la passe de mise à jour des plugins (heures) | `12` |
 | `LIVENESS_INTERVAL_HOURS` | Intervalle de la passe de vivacité (heures) | `24` |
@@ -261,7 +261,7 @@ Procédure complète : [`docs/INSTALL.md`](docs/INSTALL.md). Résumé Unraid :
 3. monter `/mnt/user/appdata/dl-hub` sur `/data` (base SQLite) et le dossier
    FolderWatch de JDownloader sur `/watch` en lecture-écriture ;
 4. renseigner `QBIT_*`, `PROWLARR_*` et `MAINTENANCE_TOKEN`, puis vérifier
-   `curl -s http://<unraid>:8089/health`.
+   `curl -s http://<unraid>:8089/api/health`.
 
 Côté JDownloader, la fonction **FolderWatch** doit être activée et pointer sur
 le même dossier hôte que le montage `/watch` ; dl-hub y dépose les
@@ -272,14 +272,14 @@ Hors Unraid, `docker-compose.yml` sert de référence :
 ```bash
 printf 'QBIT_URL=http://192.168.1.10:8080\nQBIT_USER=admin\nQBIT_PASS=secret\nJD_WATCH_DIR_HOST=/srv/jdownloader/watch\n' > .env
 docker compose up -d --build
-curl -s http://localhost:8089/health
+curl -s http://localhost:8089/api/health
 ```
 
 **Limites de cette livraison** : l'image n'a **pas** été construite ni lancée
 ici, faute de démon Docker dans l'environnement de développement. Le Dockerfile,
 le template et le compose sont vérifiés statiquement par
 `tests/test_lot4_config.py`, et l'application a été démarrée en local avec les
-variables exactes du template (`/health` répond `200`), mais `docker build`,
+variables exactes du template (`/api/health` répond `200`), mais `docker build`,
 l'UID réel du PID 1 dans le conteneur (`cat /proc/1/status`, pas
 `docker exec ... id` qui s'exécute en root), le HEALTHCHECK Docker et
 le déploiement Unraid restent à valider au premier démarrage réel. Le détail
@@ -309,14 +309,15 @@ est alors codé en dur et `PORT` est ignoré.
 
 Une interface de recherche et de sélection est servie par le même processus,
 **sous le préfixe `/ui`**, sans build front ni dépendance JavaScript externe.
-L'API JSON ci-dessous n'est pas déplacée : `/ui` et `/search` sont deux
-surfaces distinctes du même service.
+Elle consomme les mêmes fonctions internes que l'API, dont les routes
+canoniques sont sous `/api` : `/ui` et `/api/search` sont deux surfaces
+distinctes du même service.
 
 | Page | Rôle |
 | --- | --- |
 | `GET /ui` | formulaire de recherche (titre, type torrent/DDL, seeders min., langue) |
 | `GET /ui/search?q=...` | résultats : titre, seeders, taille (Go/Mo), source, qualité, langue, bouton « Prendre » |
-| `POST /ui/grab` | envoi d'un résultat, statut réel (`added`, `duplicate`, erreur) renvoyé par `/grab` |
+| `POST /ui/grab` | envoi d'un résultat, statut réel (`added`, `duplicate`, erreur) renvoyé par `/api/grab` |
 | `GET /ui/history` | 30 derniers téléchargements avec statut |
 | `GET /ui/sources` | état des sources (`ok`, `degraded`, `error`, `disabled`), dernière vérification, latence |
 
@@ -335,57 +336,75 @@ foyer plutôt que d'exposer l'interface.
 
 ## API
 
+Toutes les routes JSON sont **canoniques sous `/api`**. Les anciens chemins
+sans préfixe restent servis en **alias dépréciés** (`deprecated` dans
+l'OpenAPI) avec exactement la même réponse : même code HTTP, même
+`Content-Type`, même corps. Ils seront supprimés dans une version ultérieure ;
+tout nouveau client doit viser `/api`.
+
+| Méthode | Route canonique | Alias déprécié | Rôle |
+|---|---|---|---|
+| `POST` | `/api/search` | `/search` | recherche unifiée |
+| `POST` | `/api/grab` | `/grab` | envoi vers qBittorrent ou JDownloader |
+| `GET` | `/api/history` | `/history` | derniers envois |
+| `GET` | `/api/sources` | `/sources` | état des sources |
+| `GET` | `/api/health` | `/health` | état complet (toujours 200) |
+| `GET` | `/api/readyz` | `/readyz` | sonde de disponibilité (503 si non prêt) |
+| `POST` | `/api/maintenance/run` | `/maintenance/run` | passe de maintenance (jeton) |
+
+Le contrat détaillé et les exemples de réponse sont dans [`docs/API.md`](docs/API.md).
+
 ```bash
 # Recherche fusionnée et dédoublonnée
-curl -s -X POST http://localhost:8089/search \
+curl -s -X POST http://localhost:8089/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"andor","min_seeders":10,"max_size_gb":20,"lang":"fr"}'
 
-# Envoi d'un résultat dans qBittorrent (result_id issu de /search)
-curl -s -X POST http://localhost:8089/grab \
+# Envoi d'un résultat dans qBittorrent (result_id issu de /api/search)
+curl -s -X POST http://localhost:8089/api/grab \
   -H 'Content-Type: application/json' \
   -d '{"result_id":"<result_id>"}'
 
 # Envoi d'un lien DDL direct : aucun result_id, routage JDownloader
-curl -s -X POST http://localhost:8089/grab \
+curl -s -X POST http://localhost:8089/api/grab \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://dl-protect.link/xxxx?fn=..."}'
 
 # Recherche restreinte au DDL
-curl -s -X POST http://localhost:8089/search \
+curl -s -X POST http://localhost:8089/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"matrix","kind":"ddl"}'
 
 # Historique (30 derniers par défaut, plus récent d'abord)
-curl -s 'http://localhost:8089/history?limit=30'
+curl -s 'http://localhost:8089/api/history?limit=30'
 
 # Santé et état des sources
-curl -s http://localhost:8089/health
-curl -s http://localhost:8089/sources
+curl -s http://localhost:8089/api/health
+curl -s http://localhost:8089/api/sources
 
 # Maintenance : lancer une passe immédiatement (liveness | plugins | all)
 # Exige MAINTENANCE_TOKEN configuré et l'en-tête Authorization: Bearer.
 curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
-  'http://localhost:8089/maintenance/run?job=liveness'
+  'http://localhost:8089/api/maintenance/run?job=liveness'
 curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
-  'http://localhost:8089/maintenance/run?job=plugins'
+  'http://localhost:8089/api/maintenance/run?job=plugins'
 curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
-  'http://localhost:8089/maintenance/run?job=all'
+  'http://localhost:8089/api/maintenance/run?job=all'
 ```
 
-`/health` porte aussi un bloc `maintenance` avec `last_run` et `next_run` de
+`/api/health` porte aussi un bloc `maintenance` avec `last_run` et `next_run` de
 chaque passe. Une passe déjà en cours n'est jamais doublée : la réponse de
-`/maintenance/run` porte alors `status: "busy"`. Avec
-`MAINTENANCE_ENABLED=0`, `/maintenance/run` répond `503` et `/health` renvoie
+`/api/maintenance/run` porte alors `status: "busy"`. Avec
+`MAINTENANCE_ENABLED=0`, `/api/maintenance/run` répond `503` et `/api/health` renvoie
 `{"enabled": false}`.
 
 Une source en erreur n'interrompt jamais la recherche : les résultats des autres
-sources sont renvoyés avec HTTP 200, et l'échec apparaît dans `/health` et
-`/sources` (`status: "error"`, `last_error`).
+sources sont renvoyés avec HTTP 200, et l'échec apparaît dans `/api/health` et
+`/api/sources` (`status: "error"`, `last_error`).
 
 ## Routage DDL et limites connues
 
-Un `POST /grab` avec `{"url": "..."}` n'a besoin d'aucune recherche : l'URL est
+Un `POST /api/grab` avec `{"url": "..."}` n'a besoin d'aucune recherche : l'URL est
 normalisée (hôte/schéma en minuscules, paramètres de traçage retirés, fragment
 supprimé, paramètres restants triés), puis écrite dans un `.crawljob`. Une URL
 de fiche de site DDL (domaine `zone-telechargement`/`extreme-down`/

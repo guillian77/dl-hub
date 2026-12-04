@@ -6,33 +6,42 @@ réelles capturées en local (sources désactivées ou faux upstream), pas des
 reconstitutions.
 
 - Base : `http://<hôte>:8089` (`PORT`, défaut `8089`).
+- **Routes canoniques sous `/api`** ; l'interface web vit sous `/ui`.
+- Les anciens chemins sans préfixe restent servis en **alias dépréciés** : même
+  requête, même code HTTP, même `Content-Type`, même corps JSON. Ils sont
+  marqués `deprecated` dans l'OpenAPI (`/openapi.json`) et seront supprimés
+  dans une version ultérieure ; tout nouveau client doit viser `/api`.
 - Corps et réponses en JSON UTF-8. Envoyer `Content-Type: application/json`.
-- **Pas d'authentification globale.** Seule `POST /maintenance/run` est
+- **Pas d'authentification globale.** Seule `POST /api/maintenance/run` est
   protégée par un jeton partagé (voir plus bas).
 - Erreur applicative : corps `{"detail": "message"}` avec un code `4xx`/`5xx`.
 - Erreur de validation (corps mal typé, champ manquant, contrainte de taille) :
   FastAPI répond `422` avec `{"detail": [{"loc", "msg", "type", ...}]}`.
 
-| Méthode | Route | Rôle | Auth |
-|---|---|---|---|
-| `POST` | `/search` | recherche unifiée, fusionnée et triée | non |
-| `POST` | `/grab` | envoi d'un résultat dans qBittorrent ou JDownloader | non |
-| `GET` | `/history` | derniers téléchargements enregistrés | non |
-| `GET` | `/sources` | état de chaque source | non |
-| `GET` | `/health` | vivacité globale + état de la maintenance | non |
-| `GET` | `/readyz` | disponibilité réelle, sonde du HEALTHCHECK Docker | non |
-| `POST` | `/maintenance/run` | déclenche une passe de maintenance | `Bearer` |
+| Méthode | Route canonique | Alias déprécié | Rôle | Auth |
+|---|---|---|---|---|
+| `POST` | `/api/search` | `/search` | recherche unifiée, fusionnée et triée | non |
+| `POST` | `/api/grab` | `/grab` | envoi d'un résultat dans qBittorrent ou JDownloader | non |
+| `GET` | `/api/history` | `/history` | derniers téléchargements enregistrés | non |
+| `GET` | `/api/sources` | `/sources` | état de chaque source | non |
+| `GET` | `/api/health` | `/health` | vivacité globale + état de la maintenance | non |
+| `GET` | `/api/readyz` | `/readyz` | disponibilité réelle, sonde du HEALTHCHECK Docker | non |
+| `POST` | `/api/maintenance/run` | `/maintenance/run` | déclenche une passe de maintenance | `Bearer` |
+
+Les sections ci-dessous décrivent le contrat des routes canoniques ; chaque
+alias renvoie exactement la même réponse (vérifié par
+`tests/test_api_paths.py`).
 
 Un test (`tests/test_docs.py`) échoue si une route de `app/main.py` n'est pas
 documentée ici, ou si une route documentée ici n'existe plus dans le code.
 
 ---
 
-## `POST /search`
+## `POST /api/search`
 
 Interroge toutes les sources configurées **en parallèle**, fusionne les
 doublons, applique les filtres, trie par pertinence puis par seeders, et
-mémorise les résultats (catalogue en mémoire) pour un `/grab` ultérieur.
+mémorise les résultats (catalogue en mémoire) pour un `/api/grab` ultérieur.
 
 ### Paramètres (corps JSON)
 
@@ -49,7 +58,7 @@ Modèle : `app.models.SearchRequest`.
 ### Exemple de requête
 
 ```bash
-curl -s -X POST http://localhost:8089/search \
+curl -s -X POST http://localhost:8089/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"andor","min_seeders":10,"max_size_gb":20,"lang":"fr"}'
 ```
@@ -106,13 +115,13 @@ curl -s -X POST http://localhost:8089/search \
 
 `count` est le nombre de résultats **après** fusion et filtres. `sources`
 répète l'état de chaque source au moment de la réponse (même contenu que
-`/sources`), ce qui rend visible une source en échec sans second appel.
+`/api/sources`), ce qui rend visible une source en échec sans second appel.
 
 ### Objet `Result` (`app.models.Result`)
 
 | Champ | Type | Sens |
 |---|---|---|
-| `result_id` | `string` | identifiant stable, calculé (20 hex) ; à passer à `/grab` |
+| `result_id` | `string` | identifiant stable, calculé (20 hex) ; à passer à `/api/grab` |
 | `title` | `string` | titre de la release |
 | `source` | `string` | `qbit_plugins`, `prowlarr`, `zone_telechargement`, `extreme_down`, `annuaire_telechargement` |
 | `kind` | `string` | `torrent` ou `ddl` |
@@ -152,11 +161,11 @@ réponse reste `200` et son état apparaît dans `sources` (`status: "error"`).
 
 ---
 
-## `POST /grab`
+## `POST /api/grab`
 
 Envoie un résultat dans le bon downloader. Deux entrées possibles :
 
-1. `result_id` — un identifiant renvoyé par `/search` (catalogue mémoire, non
+1. `result_id` — un identifiant renvoyé par `/api/search` (catalogue mémoire, non
    persistant : après un redémarrage, relancer une recherche) ;
 2. `url` — un lien de téléchargement direct, routé vers JDownloader sans
    recherche préalable.
@@ -165,7 +174,7 @@ Envoie un résultat dans le bon downloader. Deux entrées possibles :
 
 | Champ | Type | Requis | Effet |
 |---|---|---|---|
-| `result_id` | `string` | l'un des deux | identifiant issu de `/search` |
+| `result_id` | `string` | l'un des deux | identifiant issu de `/api/search` |
 | `url` | `string?` | l'un des deux | lien direct (JDownloader) ; prioritaire sur `result_id` s'il est fourni |
 | `target` | `string?` | non | **accepté mais ignoré** : le routage se déduit du `kind` du résultat |
 
@@ -183,7 +192,7 @@ Modèle : `app.models.GrabRequest`. Sans `result_id` ni `url` : `400`.
 ### Exemple — torrent (succès)
 
 ```bash
-curl -s -X POST http://localhost:8089/grab \
+curl -s -X POST http://localhost:8089/api/grab \
   -H 'Content-Type: application/json' \
   -d '{"result_id":"6bd8750e7bc497f2141f"}'
 ```
@@ -205,7 +214,7 @@ curl -s -X POST http://localhost:8089/grab \
 ### Exemple — lien DDL direct (succès)
 
 ```bash
-curl -s -X POST http://localhost:8089/grab \
+curl -s -X POST http://localhost:8089/api/grab \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://dl-protect.link/abc123?fn=Andor.S01.1080p"}'
 ```
@@ -282,7 +291,7 @@ un `502` côté qBittorrent n'écrit **aucune** ligne.
 
 ---
 
-## `GET /history`
+## `GET /api/history`
 
 Derniers envois enregistrés, du plus récent au plus ancien.
 
@@ -295,7 +304,7 @@ Derniers envois enregistrés, du plus récent au plus ancien.
 ### Exemple de requête
 
 ```bash
-curl -s 'http://localhost:8089/history?limit=5'
+curl -s 'http://localhost:8089/api/history?limit=5'
 ```
 
 ### Exemple de réponse (`200`)
@@ -332,7 +341,7 @@ un échec rejouable.
 
 ---
 
-## `GET /sources`
+## `GET /api/sources`
 
 État de chaque source déclarée (configurée ou non), sans lancer de sonde.
 
@@ -343,7 +352,7 @@ Aucun.
 ### Exemple de requête
 
 ```bash
-curl -s http://localhost:8089/sources
+curl -s http://localhost:8089/api/sources
 ```
 
 ### Exemple de réponse (`200`)
@@ -399,7 +408,7 @@ Aucun code applicatif : `200` systématiquement.
 
 ---
 
-## `GET /health`
+## `GET /api/health`
 
 Vivacité globale, état des sources et état du planificateur de maintenance.
 Public : lit un état déjà calculé, ne lance aucune action.
@@ -411,7 +420,7 @@ Aucun.
 ### Exemple de requête
 
 ```bash
-curl -s http://localhost:8089/health
+curl -s http://localhost:8089/api/health
 ```
 
 ### Exemple de réponse (`200`)
@@ -487,13 +496,13 @@ Aucun code applicatif : `200` systématiquement.
 
 ---
 
-## `GET /readyz`
+## `GET /api/readyz`
 
 Sonde de **disponibilité** : c'est elle qu'interroge le `HEALTHCHECK` de
-l'image (`Dockerfile`, `curl -fsS "http://127.0.0.1:${PORT:-8089}/readyz"`) et
+l'image (`Dockerfile`, `curl -fsS "http://127.0.0.1:${PORT:-8089}/api/readyz"`) et
 le healthcheck de `docker-compose.yml`. `curl -f` rend un `503` comme un échec :
 au bout de `--retries=3` le conteneur passe `unhealthy`. C'est la différence
-avec `/health`, qui répond toujours `200` pour ne pas casser les clients
+avec `/api/health`, qui répond toujours `200` pour ne pas casser les clients
 existants.
 
 Deux causes de `not-ready` :
@@ -505,7 +514,7 @@ Deux causes de `not-ready` :
   dans la couche éphémère du conteneur puis perdus au redémarrage.
 
 Une source configurée mais jamais sondée (`unknown`) ne bloque **pas** : le
-premier démarrage doit rester possible. Comme `/health`, la route est publique
+premier démarrage doit rester possible. Comme `/api/health`, la route est publique
 et ne lit qu'un état déjà calculé — aucune action, aucun accès réseau, aucune
 authentification.
 
@@ -516,7 +525,7 @@ Aucun.
 ### Exemple de requête
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8089/readyz
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8089/api/readyz
 ```
 
 ### Exemple de réponse (`200`) — prêt
@@ -603,7 +612,7 @@ identique entre `200` et `503`, seul `status` et le code HTTP changent.
 
 ---
 
-## `POST /maintenance/run`
+## `POST /api/maintenance/run`
 
 Déclenche immédiatement une passe de maintenance (diagnostic, cron externe).
 Sert au pilotage, pas à l'alerte : dl-hub n'émet aucune notification sortante.
@@ -629,7 +638,7 @@ Sert au pilotage, pas à l'alerte : dl-hub n'émet aucune notification sortante.
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
-  'http://localhost:8089/maintenance/run?job=liveness'
+  'http://localhost:8089/api/maintenance/run?job=liveness'
 ```
 
 ### Exemple de réponse (`200`) — `job=liveness`
@@ -697,7 +706,7 @@ doit gérer les deux formes.
 ```
 
 `busy` signifie qu'une passe du même travail est déjà en cours : elle n'est
-jamais doublée (compteur `skipped` incrémenté dans `/health`). `disabled`
+jamais doublée (compteur `skipped` incrémenté dans `/api/health`). `disabled`
 signifie qu'aucune fonction n'est associée au travail (par exemple les plugins
 sans qBittorrent configuré).
 
@@ -724,13 +733,13 @@ un message explicite — jamais en succès.
 | Variable | Effet sur l'API |
 |---|---|
 | `PORT` / `HOST` | port et interface d'écoute (`python -m app.main` seulement) |
-| `DLHUB_DB_PATH` | base SQLite de `/history` |
+| `DLHUB_DB_PATH` | base SQLite de `/api/history` |
 | `QBIT_*` | active la source `qbit_plugins` et le routage torrent |
 | `PROWLARR_URL` + `PROWLARR_API_KEY` | active la source `prowlarr` |
-| `JD_WATCH_DIR` | active l'envoi DDL ; vide = `/grab` DDL en `400` |
-| `DDL_ENABLED` | ajoute ou retire les parseurs DDL de `/search` |
-| `MAINTENANCE_ENABLED` | `0` → `/maintenance/run` en `503`, `/health` sans travaux |
-| `MAINTENANCE_TOKEN` | vide → `/maintenance/run` en `404` |
+| `JD_WATCH_DIR` | active l'envoi DDL ; vide = `/api/grab` DDL en `400` |
+| `DDL_ENABLED` | ajoute ou retire les parseurs DDL de `/api/search` |
+| `MAINTENANCE_ENABLED` | `0` → `/api/maintenance/run` en `503`, `/api/health` sans travaux |
+| `MAINTENANCE_TOKEN` | vide → `/api/maintenance/run` en `404` |
 | `QBIT_GRAB_TIMEOUT` | attente max. de l'apparition d'un torrent après un grab plugin |
 | `JD_CONSUME_TIMEOUT` | attente max. de consommation d'un `.crawljob` |
 

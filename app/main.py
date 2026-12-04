@@ -288,13 +288,15 @@ def create_app(
     app.state.router = router
     app.state.ddl_router = ddl_router
 
-    @app.get("/health")
+    @app.get("/api/health")
+    @app.get("/health", deprecated=True)
     def health() -> dict[str, Any]:
         """Rapport d'état complet, toujours en HTTP 200 (compatibilité).
 
         Les clients existants (README, cron) lisent ``status`` et ``sources``
         dans le corps : les faire dépendre d'un code 503 les casserait. La
-        sonde Docker utilise ``/readyz``.
+        sonde Docker utilise ``/api/readyz`` ; ``/health`` reste un alias
+        déprécié.
         """
         states = {state.name: state.as_dict() for state in registry.all()}
         configured = [s for s in registry.all() if s.configured]
@@ -306,7 +308,8 @@ def create_app(
             "maintenance": scheduler.status() if scheduler is not None else {"enabled": False},
         }
 
-    @app.get("/readyz")
+    @app.get("/api/readyz")
+    @app.get("/readyz", deprecated=True)
     def readyz() -> JSONResponse:
         """Sonde de disponibilité : 503 dès qu'une dépendance critique manque.
 
@@ -338,11 +341,13 @@ def create_app(
         }
         return JSONResponse(body, status_code=200 if not problems else 503)
 
-    @app.get("/sources")
+    @app.get("/api/sources")
+    @app.get("/sources", deprecated=True)
     def list_sources() -> dict[str, Any]:
         return {"sources": [state.as_dict() for state in registry.all()]}
 
-    @app.post("/maintenance/run")
+    @app.post("/api/maintenance/run")
+    @app.post("/maintenance/run", deprecated=True)
     def run_maintenance(
         job: str = Query(default="all"),
         authorization: Optional[str] = Header(default=None),
@@ -400,7 +405,8 @@ def create_app(
             "sources": {state.name: state.as_dict() for state in registry.all()},
         }
 
-    @app.post("/search")
+    @app.post("/api/search")
+    @app.post("/search", deprecated=True)
     def search(request: SearchRequest) -> dict[str, Any]:
         """Recherche agrégée (API JSON, comportement inchangé)."""
         return run_search(request)
@@ -587,18 +593,21 @@ def create_app(
             added_at=row["added_at"],
         )
 
-    @app.post("/grab", response_model=GrabResponse)
+    @app.post("/api/grab", response_model=GrabResponse)
+    @app.post("/grab", response_model=GrabResponse, deprecated=True)
     def grab(request: GrabRequest) -> GrabResponse:
         """Envoi d'un résultat (API JSON, comportement inchangé)."""
         return do_grab(request)
 
-    @app.get("/history")
+    @app.get("/api/history")
+    @app.get("/history", deprecated=True)
     def get_history(limit: int = Query(default=30, ge=1, le=200)) -> dict[str, Any]:
         rows = history.list(limit)
         return {"limit": limit, "count": len(rows), "downloads": rows}
 
-    # Interface web (lot 5) : tout est monté sous /ui, l'API JSON ci-dessus
-    # garde ses chemins et ses réponses à l'identique.
+    # Interface web (lot 5) : tout est monté sous /ui. L'API JSON est
+    # canonique sous /api ; les anciens chemins restent des alias dépréciés
+    # servis par les mêmes fonctions, avec des réponses identiques.
     app.include_router(
         create_web_router(
             registry=registry,
