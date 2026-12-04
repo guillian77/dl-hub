@@ -11,23 +11,31 @@ Lancement : python -m pytest -q
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import socket
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 # Évite qu'un import de app.main ne crée la base par défaut dans le dépôt.
 os.environ.setdefault("DLHUB_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="dlhub-import-"), "import.db"))
 
+from app.clients.qbittorrent import QbitClient  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.main import create_app  # noqa: E402
+from app.main import create_app, _dedupe  # noqa: E402
+from app.models import Result  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 QBIT_FIXTURE = json.loads((FIXTURES / "qbit_search_results.json").read_text(encoding="utf-8"))
@@ -231,14 +239,159 @@ def test_search_returns_results_from_both_sources(tmp_path: Path, qbit_server: A
 
 
 def test_dedupe_same_title_across_sources(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
+    """Deux torrents distincts (info-hash différents) ne sont jamais fusionnés.
+
+    La fusion sur le titre seul faisait disparaître le torrent qBittorrent
+    (hash aaaa…, 500 seeders) au profit du résultat Prowlarr (hash dddd…, 800).
+    """
     with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
         payload = client.post("/search", json={"query": "andor"}).json()
     title = "Andor S01E01 1080p FRENCH WEB-DL"
     matches = [r for r in payload["results"] if r["title"] == title]
-    assert len(matches) == 1
-    # La source la mieux seedée (Prowlarr, 800) est conservée.
-    assert matches[0]["source"] == "prowlarr"
-    assert matches[0]["seeders"] == 800
+    assert len(matches) == 2
+    assert {r["info_hash"] for r in matches} == {"a" * 40, "d" * 40}
+    assert len({r["result_id"] for r in matches}) == 2
+
+
+def test_dedupe_cle_info_hash_puis_url_jamais_titre_seul() -> None:
+    hex_a = "a" * 40
+    hex_d = "d" * 40
+
+    # Même info-hash, titres différents : un seul résultat, le mieux seedé.
+    same_hash = _dedupe(
+        [
+            Result(
+                title="Serie S01E01 1080p",
+                source="qbit_plugins",
+                info_hash=hex_a,
+                magnet=f"magnet:?xt=urn:btih:{hex_a}",
+                seeders=10,
+                url="https://tracker.example/1",
+            ),
+            Result(
+                title="Serie - S01E01 (1080p)",
+                source="prowlarr",
+                info_hash=hex_a.upper(),
+                magnet=f"magnet:?xt=urn:btih:{hex_a.upper()}",
+                seeders=900,
+                url="https://indexer.example/1",
+            ),
+        ]
+    )
+    assert len(same_hash) == 1
+    assert same_hash[0].seeders == 900
+
+    # Titres identiques, info-hash différents et renseignés : deux résultats.
+    distinct = _dedupe(
+        [
+            Result(
+                title="Serie S01E01 1080p",
+                source="qbit_plugins",
+                info_hash=hex_a,
+                magnet=f"magnet:?xt=urn:btih:{hex_a}",
+                seeders=10,
+                url="https://tracker.example/1",
+            ),
+            Result(
+                title="Serie S01E01 1080p",
+                source="prowlarr",
+                info_hash=hex_d,
+                magnet=f"magnet:?xt=urn:btih:{hex_d}",
+                seeders=900,
+                url="https://indexer.example/2",
+            ),
+        ]
+    )
+    assert len(distinct) == 2
+    assert {r.info_hash for r in distinct} == {hex_a, hex_d}
+
+    # Ni info-hash ni aimant : repli sur le titre normalisé / l'URL normalisée.
+    no_hash = _dedupe(
+        [
+            Result(title="Serie S01E02 720p", source="qbit_plugins", url="https://tracker.example/2"),
+            Result(title="serie s01e02 720P !", source="prowlarr", url="https://indexer.example/3"),
+        ]
+    )
+    assert len(no_hash) == 1
+
+
+def test_dedupe_normalise_hexadecimal_et_base32() -> None:
+    hex_hash = "0123456789abcdef" * 2 + "01234567"
+    base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode("ascii").rstrip("=")
+    assert len(base32_hash) == 32
+    assert base32_hash.lower() != hex_hash
+
+    merged = _dedupe(
+        [
+            Result(
+                title="Serie S01E03 2160p",
+                source="qbit_plugins",
+                info_hash=hex_hash,
+                magnet=f"magnet:?xt=urn:btih:{hex_hash}",
+                seeders=5,
+                url="https://tracker.example/3",
+            ),
+            Result(
+                title="Serie S01E03 2160p MULTI",
+                source="prowlarr",
+                info_hash=base32_hash,
+                magnet=f"magnet:?xt=urn:btih:{base32_hash}",
+                seeders=50,
+                url="https://indexer.example/3",
+            ),
+        ]
+    )
+    assert len(merged) == 1
+    assert merged[0].seeders == 50
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_port_env_controls_listening_port(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parent.parent
+    port = _free_port()
+    assert port != 8089
+    env = dict(os.environ)
+    env.update(
+        {
+            "PORT": str(port),
+            "HOST": "127.0.0.1",
+            "DLHUB_DB_PATH": str(tmp_path / "boot.sqlite3"),
+            "PYTHONPATH": str(root),
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
+    log_path = tmp_path / "server.log"
+    process = subprocess.Popen(
+        [sys.executable, "-m", "app.main"],
+        cwd=str(root),
+        env=env,
+        stdout=log_path.open("wb"),
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        deadline = time.monotonic() + 20
+        status = None
+        while time.monotonic() < deadline and process.poll() is None:
+            try:
+                status = httpx.get(f"http://127.0.0.1:{port}/health", timeout=0.5, trust_env=False).status_code
+                break
+            except httpx.HTTPError:
+                time.sleep(0.15)
+        assert process.poll() is None, log_path.read_text(encoding="utf-8", errors="replace")
+        assert status == 200, log_path.read_text(encoding="utf-8", errors="replace")
+        assert f":{port}" in log_path.read_text(encoding="utf-8", errors="replace")
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover - sécurité
+            process.kill()
+            process.wait(timeout=10)
 
 
 def test_filters_reduce_results(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:
@@ -250,7 +403,7 @@ def test_filters_reduce_results(tmp_path: Path, qbit_server: Any, prowlarr_serve
         english = client.post("/search", json={"query": "andor", "lang": "en"}).json()["results"]
         ddl = client.post("/search", json={"query": "andor", "kind": "ddl"}).json()["results"]
 
-    assert len(unfiltered) == 5
+    assert len(unfiltered) == 6
     assert len(by_seeders) < len(unfiltered)
     assert all(r["seeders"] >= 100 for r in by_seeders)
     assert len(by_size) < len(unfiltered)
