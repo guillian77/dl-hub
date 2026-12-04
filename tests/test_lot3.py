@@ -118,8 +118,11 @@ def _qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
             if state["fail_install_http"]:
                 return self._send(500, b"boom")
             if not state["silent_install"]:
+                # « install_as » simule qBittorrent enregistrant le plugin sous
+                # un nom différent du nom de fichier de l'URL.
+                install_as = state.get("install_as") or {}
                 for url in [chunk for chunk in sources.split(",") if chunk]:
-                    name = plugin_name_from_url(url)
+                    name = install_as.get(url) or plugin_name_from_url(url)
                     version = state["remote_versions"].get(url, "1.0")
                     state["plugins"][name] = {"name": name, "version": version, "enabled": True}
             return self._send(200)
@@ -392,6 +395,59 @@ def test_refresh_installe_un_plugin_absent() -> None:
         assert report["failed"] == []
         assert report["plugins_total"] == 1
         assert state["plugins"]["a"]["version"] == "1.0"
+        refresher.client.close()
+
+
+def test_refresh_reconcilie_un_plugin_installe_sous_un_autre_nom() -> None:
+    """qBittorrent peut enregistrer un plugin sous un nom autre que son fichier.
+
+    Passe 1 : découverte sous « NomDifferent ». Passe 2 : le plugin doit être
+    reconnu sur son nom réellement installé, donc ``unchanged``, sans second
+    appel ``installPlugin`` et sans faux ``failed`` (issue #22).
+    """
+    url = "https://example.test/fichier.py"
+    state = {
+        "plugins": {},
+        "install_calls": [],
+        "remote_versions": {url: "1.0"},
+        "silent_install": False,
+        "fail_install_http": False,
+        "install_as": {url: "NomDifferent"},
+    }
+    with FakeServer(_qbit_handler(state)) as server:
+        refresher = _refresher(server.url, {url: "# VERSION: 1.0\n"}, sources=[url])
+        first = refresher.refresh()
+        assert first["installed"] == ["NomDifferent"], first
+        assert first["failed"] == [], first
+
+        second = refresher.refresh()
+        assert second["unchanged"] == ["NomDifferent"], second
+        assert second["installed"] == [] and second["updated"] == [], second
+        assert second["failed"] == [], second
+        assert len(state["install_calls"]) == 1, state["install_calls"]
+        assert list(state["plugins"]) == ["NomDifferent"]
+        refresher.client.close()
+
+
+def test_refresh_reconcilie_un_plugin_renomme_lors_dune_mise_a_jour() -> None:
+    """Une mise à jour d'un plugin déjà renommé ne doit pas finir en échec."""
+    url = "https://example.test/fichier.py"
+    state = {
+        "plugins": {"NomDifferent": {"name": "NomDifferent", "version": "1.0", "enabled": True}},
+        "install_calls": [],
+        "remote_versions": {url: "2.0"},
+        "silent_install": False,
+        "fail_install_http": False,
+        "install_as": {url: "NomDifferent"},
+    }
+    with FakeServer(_qbit_handler(state)) as server:
+        refresher = _refresher(server.url, {url: "# VERSION: 2.0\n"}, sources=[url])
+        report = refresher.refresh()
+        # Sans alias connu, le nom de fichier ne permet pas de relier l'entrée :
+        # la passe installe, retrouve « NomDifferent » et le déclare mis à jour.
+        assert report["failed"] == [], report
+        assert report["updated"] == ["NomDifferent"], report
+        assert state["plugins"]["NomDifferent"]["version"] == "2.0"
         refresher.client.close()
 
 

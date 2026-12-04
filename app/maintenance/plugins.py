@@ -101,6 +101,11 @@ class PluginRefresher:
         self.verify_timeout = verify_timeout
         self.poll_interval = poll_interval
         self._sleep = sleep
+        # qBittorrent peut enregistrer un plugin sous un autre nom que celui de
+        # son fichier. Le nom réellement installé est appris à la relecture et
+        # conservé par URL : sans cela, la passe suivante ne retrouve plus le
+        # plugin et le réinstalle indéfiniment (issue #22).
+        self._resolved_names: dict[str, str] = {}
 
     # -- passe complète ------------------------------------------------------
     def refresh(self) -> dict[str, Any]:
@@ -127,10 +132,10 @@ class PluginRefresher:
         self, url: str, installed: dict[str, dict[str, Any]]
     ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
         name = plugin_name_from_url(url)
-        current = installed.get(name)
+        current_key, current = self._locate(url, name, installed)
         outcome: dict[str, Any] = {
             "source": url,
-            "plugin": name,
+            "plugin": current_key or name,
             "action": ACTION_FAILED,
             "remote_version": None,
             "installed_version": current.get("version") if current else None,
@@ -150,42 +155,81 @@ class PluginRefresher:
             outcome["action"] = ACTION_UNCHANGED
             return outcome, installed
 
+        # Instantané avant installation : sert à reconnaître une entrée dont la
+        # version a changé, quand le nom installé diffère du nom de fichier.
+        previous = {key: str(plugin.get("version")) for key, plugin in installed.items()}
         try:
             self.client.install_plugin_sources([url], timeout=self.timeout)
         except Exception as exc:  # noqa: BLE001 - erreur HTTP isolée par source
             outcome["error"] = f"installPlugin: {type(exc).__name__}: {exc}"
             return outcome, installed
 
-        found, plugins, error = self._verify(name, remote, set(installed))
+        found, plugins, error = self._verify(
+            name, remote, set(installed), previous, alias=self._resolved_names.get(url)
+        )
         if found is None:
             outcome["error"] = error
             return outcome, installed
 
-        outcome["action"] = ACTION_INSTALLED if current is None else ACTION_UPDATED
-        outcome["plugin"] = str(found.get("name") or name)
+        real_name = str(found.get("name") or name)
+        self._resolved_names[url] = real_name
+        # Réindexe immédiatement la liste de la passe sous le nom réel : une
+        # autre source de la même passe voit le plugin comme déjà présent.
+        plugins.setdefault(real_name, found)
+        existed = current is not None or real_name in previous
+        outcome["action"] = ACTION_UPDATED if existed else ACTION_INSTALLED
+        outcome["plugin"] = real_name
         outcome["installed_version"] = found.get("version")
         return outcome, plugins
 
+    def _locate(
+        self, url: str, name: str, installed: dict[str, dict[str, Any]]
+    ) -> tuple[Optional[str], Optional[dict[str, Any]]]:
+        """Retrouve un plugin par son nom de fichier ou son nom réel appris."""
+        for key in (self._resolved_names.get(url), name):
+            if key and key in installed:
+                return key, installed[key]
+        return None, None
+
     def _verify(
-        self, name: str, remote: Optional[str], known_names: set[str]
+        self,
+        name: str,
+        remote: Optional[str],
+        known_names: set[str],
+        previous: Optional[dict[str, str]] = None,
+        alias: Optional[str] = None,
     ) -> tuple[Optional[dict[str, Any]], dict[str, dict[str, Any]], str]:
         """Relit la liste des plugins jusqu'à voir la version attendue.
 
         Retourne ``(plugin vu ou None, liste courante, message d'erreur)``.
         Le cas « plugin installé sous un autre nom que son fichier » est
-        couvert : un unique nouveau nom apparu est accepté.
+        couvert de trois façons : nom appris d'une passe précédente (``alias``),
+        unique nouveau nom apparu, ou unique version modifiée pour atteindre la
+        version distante.
         """
+        previous = previous or {}
         deadline = time.monotonic() + self.verify_timeout
         while True:
             plugins = self._list()
-            found = plugins.get(name)
-            if found is not None and self._version_matches(found, remote):
-                return found, plugins, ""
-            appeared = set(plugins) - known_names
-            if found is None and len(appeared) == 1:
-                candidate = plugins[next(iter(appeared))]
-                if self._version_matches(candidate, remote):
-                    return candidate, plugins, ""
+            for candidate in (name, alias):
+                if candidate and candidate in plugins:
+                    if self._version_matches(plugins[candidate], remote):
+                        return plugins[candidate], plugins, ""
+            appeared = [key for key in plugins if key not in known_names]
+            appeared = [
+                key for key in appeared if self._version_matches(plugins[key], remote)
+            ]
+            changed = [
+                key
+                for key, plugin in plugins.items()
+                if key in previous
+                and previous[key] != str(plugin.get("version"))
+                and self._version_matches(plugin, remote)
+            ]
+            if len(appeared) == 1:
+                return plugins[appeared[0]], plugins, ""
+            if len(changed) == 1:
+                return plugins[changed[0]], plugins, ""
             if time.monotonic() >= deadline:
                 expected = f" (version {remote} attendue)" if remote else ""
                 return (
