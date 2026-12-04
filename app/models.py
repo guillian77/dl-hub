@@ -144,7 +144,11 @@ class Result(BaseModel):
         elif self.magnet:
             key = f"magnet:{self.magnet}"
         else:
-            key = f"url:{self.url or normalize_title(self.title)}"
+            # Un résultat DDL sans lien direct garde la fiche d'origine comme
+            # identité : deux sites peuvent partager un titre, pas une page.
+            key = (
+                f"url:{self.source}:{self.url or self.page_url or normalize_title(self.title)}"
+            )
         return hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
 
     @property

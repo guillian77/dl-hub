@@ -34,6 +34,7 @@ from app.models import (
 from app.router import DdlRouter, RouteError, TorrentRouter
 from app.sources.base import SourceRegistry
 from app.sources.ddl import DDL_SOURCES
+from app.sources.ddl.base import is_ddl_page_url
 from app.sources.prowlarr import ProwlarrSource
 from app.sources.qbit_plugins import QbitPluginsSource
 
@@ -337,6 +338,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="fournir result_id ou url")
         # 1) URL DDL fournie directement : routage JDownloader sans recherche.
         if request.url:
+            if is_ddl_page_url(request.url):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "URL refusée : c'est une page de site DDL, pas un lien de "
+                        "téléchargement. Utiliser le lien dl-protect de la fiche."
+                    ),
+                )
             normalized = normalize_download_url(request.url) or request.url
             digest = hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:12]
             package_name = _package_from_url(request.url) or f"dl-hub {digest}"
@@ -354,8 +363,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         # 2) Résultat DDL issu d'une recherche : JDownloader + historique URL.
         if result.kind == "ddl":
-            if not result.url:
-                raise HTTPException(status_code=400, detail="résultat DDL sans URL")
+            page_same_as_download = bool(result.page_url) and (
+                normalize_download_url(result.url) == normalize_download_url(result.page_url)
+            )
+            if not result.url or page_same_as_download:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "résultat DDL sans lien de téléchargement réel "
+                        "(la fiche d'origine n'a pas livré de lien dl-protect) : "
+                        "grab refusé, aucun fichier n'a été écrit"
+                    ),
+                )
             return _grab_ddl(
                 result.url,
                 result_id=result.result_id,

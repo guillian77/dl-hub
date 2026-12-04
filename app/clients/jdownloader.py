@@ -75,6 +75,10 @@ class JDownloaderClient:
             dir=directory, prefix=".dlhub-", suffix=".crawljob.tmp"
         )
         try:
+            # mkstemp crée en 0600 et os.replace conserve ce mode. JDownloader
+            # tourne souvent sous un autre UID (dossier partagé Unraid) : on
+            # rend le fichier lisible avant le rename atomique.
+            os.fchmod(fd, 0o644)
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(body)
                 handle.flush()

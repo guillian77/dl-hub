@@ -57,9 +57,11 @@ Chaque parseur extrait `title`, l'URL de la fiche, `quality` et la langue quand
 elle est dans la liste. Pour les six premiers résultats, la fiche est lue en
 parallèle (bornée) pour extraire le premier lien `dl-protect.link` réel (les
 liens premium `rqts-url` sont ignorés), la taille (`700 Mo` → octets) et la
-langue. `url` porte le lien de téléchargement, `page_url` la fiche d'origine.
-Un parseur qui échoue est isolé : les autres sources répondent quand même et
-`/sources` le montre en `status: "error"`.
+langue. `url` ne porte qu'un lien de téléchargement réel ; `page_url` la fiche
+d'origine. Un résultat non enrichi garde `url` vide et `/grab` le refuse en
+`422` (aucun `.crawljob` écrit), plutôt que d'envoyer la page HTML à
+JDownloader. Un parseur qui échoue est isolé : les autres sources répondent
+quand même et `/sources` le montre en `status: "error"`.
 
 
 ## Prérequis qBittorrent
@@ -161,7 +163,10 @@ sources sont renvoyés avec HTTP 200, et l'échec apparaît dans `/health` et
 
 Un `POST /grab` avec `{"url": "..."}` n'a besoin d'aucune recherche : l'URL est
 normalisée (hôte/schéma en minuscules, paramètres de traçage retirés, fragment
-supprimé, paramètres restants triés), puis écrite dans un `.crawljob` :
+supprimé, paramètres restants triés), puis écrite dans un `.crawljob`. Une URL
+de fiche de site DDL (domaine `zone-telechargement`/`extreme-down`/
+`annuaire-telechargement`) est refusée en HTTP 422 : ce n'est pas un lien de
+téléchargement, rien n'est écrit.
 
 ```
 text=<url>
@@ -171,13 +176,16 @@ comment=dl-hub <id>
 ```
 
 L'écriture est atomique (fichier temporaire dans le même dossier puis
-`os.replace`) et le nom est horodaté avec un suffixe aléatoire. Si `JD_WATCH_DIR`
-est vide ou n'existe pas, l'envoi est refusé explicitement (HTTP 400). Après
-écriture, le service attend la disparition du fichier pendant
-`JD_CONSUME_TIMEOUT` ; s'il est toujours là, l'API renvoie HTTP 502 et
-l'historique porte `status: "failed"` pour cet envoi. Un second envoi de la
-même URL (casse, `utm_*`, `fbclid`, fragment) renvoie `status: "duplicate"`
-avec la date du premier envoi, sans créer de second fichier.
+`os.replace`) et le fichier final est en `0644` pour rester lisible par un
+JDownloader tournant sous un autre UID. Le nom est horodaté avec un suffixe
+aléatoire. Si `JD_WATCH_DIR` est vide ou n'existe pas, l'envoi est refusé
+explicitement (HTTP 400). Après écriture, le service attend la disparition du
+fichier pendant `JD_CONSUME_TIMEOUT` ; s'il est toujours là, l'API renvoie
+HTTP 502 et l'historique porte `status: "failed"` pour cet envoi. Un second
+envoi de la même URL après un succès (casse, `utm_*`, `fbclid`, fragment)
+renvoie `status: "duplicate"` avec la date du premier envoi, sans créer de
+second fichier. Un envoi `failed` n'est pas un doublon : un nouvel essai
+réécrit un `.crawljob` et remplace la ligne d'historique.
 
 **Limite de vérification (honnête)** : le conteneur de développement de dl-hub
 ne voit pas `/mnt/user`, donc la consommation réelle par un JDownloader en

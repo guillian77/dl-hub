@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 from selectolax.lexbor import LexborHTMLParser
@@ -178,7 +179,11 @@ class DdlSource(BaseSource):
                 size=item.size,
                 language=item.language,
                 quality=item.quality,
-                url=item.download_url or item.page_url,
+                # ``url`` ne porte que le lien de téléchargement réel : une
+                # fiche non enrichie (ou dont la fiche n'expose pas dl-protect)
+                # n'a pas d'URL grabbable, et ``/grab`` la refusera. La page
+                # d'origine reste disponible dans ``page_url``.
+                url=item.download_url or "",
                 page_url=item.page_url,
                 published_at=item.published_at,
             )
@@ -222,6 +227,26 @@ class DdlSource(BaseSource):
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
+
+
+DDL_PAGE_HOST_TOKENS = (
+    "zone-telechargement.",
+    "extreme-down.",
+    "annuaire-telechargement.",
+)
+
+
+def is_ddl_page_url(url: Optional[str]) -> bool:
+    """Vrai si l'URL pointe une fiche de site DDL, jamais un lien de téléchargement.
+
+    Les liens réels passent par ``dl-protect.link`` ; une URL sur le domaine
+    d'un site DDL est une page HTML et ne doit jamais être envoyée à
+    JDownloader comme si c'était un fichier.
+    """
+    if not url:
+        return False
+    host = (urlparse(url.strip()).netloc or "").lower()
+    return any(token in host for token in DDL_PAGE_HOST_TOKENS)
 
 
 def first_download_link(html: str) -> Optional[str]:

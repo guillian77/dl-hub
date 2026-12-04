@@ -41,6 +41,7 @@ from app.sources.ddl import (  # noqa: E402
     ExtremeDownSource,
     ZoneTelechargementSource,
 )
+from app.sources.ddl.base import DdlItem, DdlSource  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ddl"
 LIVE = os.environ.get("DLHUB_LIVE_TESTS") == "1"
@@ -429,6 +430,168 @@ def test_normalize_download_url_conserve_la_fiche_et_retire_le_tracage() -> None
 
 
 # ---------------------------------------------------------------------------
+# #17 : un résultat sans lien de téléchargement réel n'est pas grabable
+# ---------------------------------------------------------------------------
+
+
+class _FakeResponse:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+class _FakeHttp:
+    def get(self, url: str, params: Any = None) -> _FakeResponse:  # noqa: ARG002
+        return _FakeResponse("<html>stub</html>")
+
+
+class _PageOnlyDdl(DdlSource):
+    """Deux fiches, une seule enrichie : la seconde n'a pas de lien direct."""
+
+    name = "ddl_pages"
+    kind = "ddl"
+    base_url = "https://www.zone-telechargement.design"
+    detail_limit = 1
+
+    def __init__(self, registry: SourceRegistry, *, configured: bool = True) -> None:
+        super().__init__(registry, client=_FakeHttp(), configured=configured)  # type: ignore[arg-type]
+
+    def parse_search(self, html: str) -> list[DdlItem]:  # noqa: ARG002
+        return [
+            DdlItem(
+                title="Matrix",
+                page_url="https://www.zone-telechargement.design/?p=film&id=1-matrix",
+            ),
+            DdlItem(
+                title="Armitage III Dual-Matrix",
+                page_url="https://www.zone-telechargement.design/?p=film&id=20969-armitage-iii",
+            ),
+        ]
+
+    def parse_detail(self, html: str, page_url: str) -> dict[str, Any]:  # noqa: ARG002
+        if page_url.endswith("id=1-matrix"):
+            return {"download_url": "https://dl-protect.link/aaa?fn=1"}
+        return {}
+
+
+def test_resultat_ddl_sans_lien_reel_refuse_au_grab(tmp_path: Path, monkeypatch) -> None:
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "DDL_SOURCES", (_PageOnlyDdl,))
+    settings = replace(
+        Settings.from_env(),
+        db_path=str(tmp_path / "history.db"),
+        ddl_enabled=True,
+        jd_watch_dir=str(tmp_path),
+        jd_consume_timeout=1.0,
+    )
+    client = TestClient(create_app(settings))
+
+    search = client.post("/search", json={"query": "matrix", "kind": "ddl"})
+    assert search.status_code == 200, search.text
+    results = {row["title"]: row for row in search.json()["results"]}
+    # La fiche enrichie porte le vrai lien ; l'autre ne le fabrique pas.
+    assert results["Matrix"]["url"].startswith("https://dl-protect.link/")
+    result = results["Armitage III Dual-Matrix"]
+    assert result["page_url"]
+    assert result["url"] == "", "la page du site ne doit jamais tenir lieu de lien"
+    assert result["url"] != result["page_url"]
+
+    response = client.post("/grab", json={"result_id": result["result_id"]})
+    assert response.status_code == 422, response.text
+    assert "téléchargement" in response.json()["detail"].lower()
+    assert list(tmp_path.glob("*.crawljob")) == []
+    assert client.get("/history").json()["downloads"] == []
+
+
+def test_grab_url_de_page_ddl_refuse_sans_fichier(tmp_path: Path) -> None:
+    client = _app_with_jd(tmp_path, consume=True)
+    response = client.post(
+        "/grab",
+        json={"url": "https://www.zone-telechargement.design/?p=film&id=20969-armitage-iii"},
+    )
+    assert response.status_code == 422, response.text
+    assert "téléchargement" in response.json()["detail"].lower()
+    assert list(tmp_path.glob("*.crawljob")) == []
+    assert client.get("/history").json()["downloads"] == []
+
+
+# ---------------------------------------------------------------------------
+# #18 : un échec n'est pas un doublon, le retry doit repartir
+# ---------------------------------------------------------------------------
+
+
+def test_grab_ddl_echec_puis_retry_reussi(tmp_path: Path) -> None:
+    client = _app_with_jd(tmp_path, consume=False, timeout=0.2)
+    url = "https://dl-protect.link/retry?fn=x"
+
+    first = client.post("/grab", json={"url": url})
+    assert first.status_code == 502, first.text
+    assert client.get("/history").json()["downloads"][0]["status"] == "failed"
+    # Le fichier non consommé reste dans le dossier : on le retire avant le retry.
+    for path in tmp_path.glob("*.crawljob"):
+        path.unlink()
+
+    captured: list[str] = []
+    stop, thread = _start_consumer(tmp_path, captured)
+    try:
+        second = client.post("/grab", json={"url": url})
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "added", second.text
+    assert len(captured) == 1
+    assert f"text={url}" in captured[0]
+    statuses = [row["status"] for row in client.get("/history").json()["downloads"]]
+    assert statuses == ["added"]
+
+
+# ---------------------------------------------------------------------------
+# #19 : le .crawljob doit être lisible par JDownloader sous un autre UID
+# ---------------------------------------------------------------------------
+
+
+def test_crawljob_permissions_lisibles_malgre_umask(tmp_path: Path) -> None:
+    previous = os.umask(0)
+    try:
+        path = JDownloaderClient(str(tmp_path)).enqueue(
+            "https://dl-protect.link/a", package_name="x", comment="y"
+        )
+    finally:
+        os.umask(previous)
+
+    mode = path.stat().st_mode & 0o777
+    assert mode == 0o644, oct(mode)
+    assert mode & 0o044 == 0o044  # lecture groupe et autres
+
+
+# ---------------------------------------------------------------------------
+# #20 : l'écriture atomique elle-même doit être testée
+# ---------------------------------------------------------------------------
+
+
+def test_crawljob_ecriture_non_atomique_ne_laisse_aucun_fichier(tmp_path: Path, monkeypatch) -> None:
+    def boom(*args: Any, **kwargs: Any) -> None:
+        raise OSError("panne simulée pendant le rename")
+
+    # Si l'implémentation écrit directement dans le fichier final, os.replace
+    # n'est jamais appelé : enqueue réussit et le test échoue sur l'assertion.
+    monkeypatch.setattr("app.clients.jdownloader.os.replace", boom)
+
+    with pytest.raises(OSError, match="panne simulée"):
+        JDownloaderClient(str(tmp_path)).enqueue(
+            "https://dl-protect.link/a", package_name="x", comment="y"
+        )
+
+    assert list(tmp_path.glob("*.crawljob")) == [], "un fichier final partiel est apparu"
+    assert list(tmp_path.iterdir()) == [], "un temporaire est resté dans le dossier"
+
+
+# ---------------------------------------------------------------------------
 # Vivacité réelle (réseau requis)
 # ---------------------------------------------------------------------------
 
@@ -446,5 +609,7 @@ def test_live_recherche_reelle(
 
     assert results, f"{source.name} ne renvoie aucun résultat réel"
     assert all(result.kind == "ddl" for result in results)
-    assert all(result.title and result.url for result in results)
-    assert all(result.url.startswith("http") for result in results)
+    assert all(result.title and (result.url or result.page_url) for result in results)
+    # ``url`` est soit un vrai lien direct, soit vide : jamais la page déguisée.
+    assert all(result.url == "" or result.url.startswith("http") for result in results)
+    assert all(not result.page_url or result.url != result.page_url for result in results)

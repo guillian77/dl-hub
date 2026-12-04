@@ -8,6 +8,9 @@ from typing import Any, Optional
 
 from app.models import utc_now
 
+# Seuls ces statuts prouvent qu'un envoi a abouti. ``failed`` reste rejouable.
+SUCCESS_STATUSES = ("added", "completed")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,7 +52,13 @@ class History:
         return dict(row) if row else None
 
     def has_duplicate(self, key: str) -> Optional[dict[str, Any]]:
-        return self.get_by_hash(key)
+        """Doublon = ligne réellement aboutie ; un échec reste rejouable."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM downloads WHERE hash = ? AND status IN (?, ?)",
+                (key, *SUCCESS_STATUSES),
+            ).fetchone()
+        return dict(row) if row else None
 
     def record(
         self,
@@ -72,9 +81,19 @@ class History:
                 row_id = cursor.lastrowid
         except sqlite3.IntegrityError as exc:
             existing = self.get_by_hash(hash)
-            if existing:
+            if existing is None:
+                raise
+            if existing["status"] in SUCCESS_STATUSES:
                 raise DuplicateDownload(existing) from exc
-            raise
+            # L'ancienne ligne est un échec : elle ne bloque pas le retry, on
+            # la remplace par l'issue réelle du nouvel essai.
+            with self._connect() as conn:
+                conn.execute(
+                    "UPDATE downloads SET title = ?, source = ?, kind = ?, target = ?, "
+                    "added_at = ?, status = ? WHERE hash = ?",
+                    (title, source, kind, target, added_at, status, hash),
+                )
+                row_id = existing["id"]
         return {
             "id": row_id,
             "hash": hash,
