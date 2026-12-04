@@ -9,7 +9,7 @@ import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import unquote, urlparse
 
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -158,7 +158,11 @@ def _maintenance_token_ok(authorization: Optional[str], expected: str) -> bool:
     return secrets.compare_digest(value.strip(), expected)
 
 
-def create_app(settings: Optional[Settings] = None) -> FastAPI:
+def create_app(
+    settings: Optional[Settings] = None,
+    *,
+    page_fetcher: Optional[Callable[[str], str]] = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
     # Signalé aussi par l'entrypoint dans le conteneur ; ici pour un lancement
     # direct (python -m app.main) et pour garder la trace dans les logs.
@@ -204,6 +208,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         qbit_client or QbitClient("http://127.0.0.1:1", "", "", timeout=1.0),
         savepath=settings.savepath,
         category=settings.category,
+        page_fetcher=page_fetcher,
+        page_timeout=settings.http_timeout,
     )
     jd_client = JDownloaderClient(
         settings.jd_watch_dir, consume_timeout=settings.jd_consume_timeout

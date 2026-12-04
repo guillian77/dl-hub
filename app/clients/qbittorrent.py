@@ -14,6 +14,15 @@ class QbitError(RuntimeError):
     """Erreur générique côté qBittorrent."""
 
 
+class QbitNothingAdded(QbitError):
+    """L'endpoint a répondu favorablement mais aucun torrent n'est apparu.
+
+    Distinct de :class:`QbitError` pour permettre à l'appelant de tenter un
+    repli (aimant extrait de la page) sans masquer les autres échecs, par
+    exemple un hash ajouté dont la catégorie n'a pas pu être appliquée.
+    """
+
+
 class QbitAuthError(QbitError):
     """Identifiants qBittorrent refusés."""
 
@@ -247,7 +256,7 @@ class QbitClient:
             if added:
                 return added
             if time.monotonic() >= deadline:
-                raise QbitError(
+                raise QbitNothingAdded(
                     "search/downloadTorrent: aucun torrent ajouté après "
                     f"{wait:g} s (HTTP 200 mais /torrents/info inchangé)"
                 )

@@ -368,7 +368,14 @@ def test_grab_plugin_fails_when_qbit_adds_nothing(
     nouvelle tentative doit pouvoir aboutir, pas renvoyer « duplicate ».
     """
     qbit_server.state["ignore_download_torrent"] = True
-    with TestClient(create_app(full_settings(tmp_path, qbit_server, prowlarr_server))) as client:
+    with TestClient(
+        create_app(
+            full_settings(tmp_path, qbit_server, prowlarr_server),
+            # #40 : le repli aimant existe désormais ; ici on force une page
+            # sans aimant pour rester sur le cas « aucune des deux voies ».
+            page_fetcher=lambda url: "<html><body>sans aimant</body></html>",
+        )
+    ) as client:
         payload = client.post("/search", json={"query": "ubuntu"}).json()
         chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
 
@@ -934,6 +941,117 @@ def test_no_secret_literal_in_code() -> None:
     for name, text in contents.items():
         if name != "prowlarr.py":
             assert "X-Api-Key" not in text
+
+
+# -- issue #40 : repli par aimant extrait de la page du résultat -------------
+
+MAGNET_HASH = "8bd94f09f86f393425618502603e8e94a4113a9c"
+MAGNET_HTML = (
+    "<html><body>"
+    f'<a href="magnet:?xt=urn:btih:{MAGNET_HASH.upper()}'
+    '&amp;dn=The+Expanse+S03E09&amp;tr=udp%3A%2F%2Ftracker.example%3A6969">'
+    "Magnet Link</a>"
+    "</body></html>"
+)
+
+
+def test_extract_magnet_decodes_html_entities() -> None:
+    from app.router import extract_magnet
+
+    magnet = extract_magnet(MAGNET_HTML)
+    assert magnet is not None
+    assert magnet.startswith("magnet:?xt=urn:btih:")
+    assert "&amp;" not in magnet
+    assert "dn=The+Expanse+S03E09" in magnet
+
+
+def test_grab_plugin_falls_back_to_magnet_when_download_torrent_adds_nothing(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    """#40 : downloadTorrent n'ajoute rien mais la page porte un aimant.
+
+    Le grab doit réussir en ajoutant cet aimant par ``torrents/add``, puis
+    vérifier le hash dans ``/torrents/info`` — pas seulement répondre 200.
+    """
+    qbit_server.state["ignore_download_torrent"] = True
+    qbit_server.state["add_mode"] = "json"
+    pages: list[str] = []
+
+    def fetch_page(url: str) -> str:
+        pages.append(url)
+        return MAGNET_HTML
+
+    with TestClient(
+        create_app(full_settings(tmp_path, qbit_server, prowlarr_server), page_fetcher=fetch_page)
+    ) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+        response = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["status"] == "added"
+        assert body["info_hash"] == MAGNET_HASH
+        history = client.get("/history?limit=30").json()
+        assert history["count"] == 1
+
+    assert pages == [chosen["url"]]
+    assert qbit_server.state["plugin_downloads"] == [
+        {"torrentUrl": chosen["url"], "pluginName": "limetorrents"}
+    ]
+    assert [t["hash"] for t in qbit_server.state["torrents"]] == [MAGNET_HASH]
+
+
+def test_grab_plugin_fails_cleanly_when_no_magnet_on_page(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    """#40 : downloadTorrent n'ajoute rien et la page n'a aucun aimant.
+
+    Échec explicite 502, aucune ligne d'historique, anti-doublon non armé.
+    """
+    qbit_server.state["ignore_download_torrent"] = True
+    with TestClient(
+        create_app(
+            full_settings(tmp_path, qbit_server, prowlarr_server),
+            page_fetcher=lambda url: "<html><body>aucun lien ici</body></html>",
+        )
+    ) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+
+        first = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert first.status_code == 502
+        detail = first.json()["detail"]
+        assert "aucun torrent" in detail.lower()
+        assert "aimant" in detail.lower()
+
+        second = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert second.status_code == 502
+        assert second.json()["detail"] == detail
+        assert client.get("/history?limit=30").json()["count"] == 0
+
+    assert qbit_server.state["torrents"] == []
+
+
+def test_grab_plugin_fails_cleanly_when_page_fetch_fails(
+    tmp_path: Path, qbit_server: Any, prowlarr_server: Any
+) -> None:
+    """#40 : la page est injoignable → échec explicite, pas de grab inventé."""
+    qbit_server.state["ignore_download_torrent"] = True
+
+    def broken_fetch(url: str) -> str:
+        raise httpx.ConnectTimeout("délai dépassé")
+
+    with TestClient(
+        create_app(full_settings(tmp_path, qbit_server, prowlarr_server), page_fetcher=broken_fetch)
+    ) as client:
+        payload = client.post("/search", json={"query": "ubuntu"}).json()
+        chosen = next(r for r in payload["results"] if r["source"] == "qbit_plugins")
+        response = client.post("/grab", json={"result_id": chosen["result_id"]})
+        assert response.status_code == 502
+        assert "aimant" in response.json()["detail"].lower()
+        assert client.get("/history?limit=30").json()["count"] == 0
+
+    assert qbit_server.state["torrents"] == []
 
 
 # --------------------------------------------------------------------------
