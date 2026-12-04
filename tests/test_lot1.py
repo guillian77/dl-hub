@@ -164,14 +164,32 @@ def _make_qbit_handler(state: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
                 form = self._read_form()
                 url = form.get("urls", [""])[0]
                 torrent_hash = url.split("btih:")[1].split("&")[0].lower() if "btih:" in url else url
-                state["torrents"].append(
-                    {
-                        "hash": torrent_hash,
-                        "save_path": form.get("savepath", [""])[0],
-                        "category": form.get("category", [""])[0],
-                        "name": torrent_hash,
+                if state["add_register"]:
+                    state["torrents"].append(
+                        {
+                            "hash": torrent_hash,
+                            "save_path": form.get("savepath", [""])[0],
+                            "category": form.get("category", [""])[0],
+                            "name": torrent_hash,
+                        }
+                    )
+                # qBittorrent 5.x (WebAPI >= 2.11) : corps JSON. 4.x : « Ok. ».
+                if state["add_mode"] == "json":
+                    body = {
+                        "added_torrent_ids": [torrent_hash],
+                        "failure_count": 0,
+                        "pending_count": 0,
+                        "success_count": 1,
                     }
-                )
+                    return self._send(200, json.dumps(body).encode(), "application/json")
+                if state["add_mode"] == "json_failure":
+                    body = {
+                        "added_torrent_ids": [],
+                        "failure_count": 1,
+                        "pending_count": 0,
+                        "success_count": 0,
+                    }
+                    return self._send(200, json.dumps(body).encode(), "application/json")
                 return self._send(200, b"Ok.")
             return self._send(404, b"not found")
 
@@ -229,6 +247,8 @@ def qbit_server() -> Any:
         "categories": {},
         "ignore_download_torrent": False,
         "ignore_set_location": False,
+        "add_mode": "ok",
+        "add_register": True,
         "last_query": None,
     }
     with FakeUpstream(_make_qbit_handler(state)) as server:
@@ -462,6 +482,95 @@ def test_router_magnet_and_torrent_still_go_through_torrents_add(qbit_server: An
     assert hashes[0] == "a" * 40
     assert hashes[1] == "https://indexer.example/andor.torrent"
     assert qbit_server.state["plugin_downloads"] == []
+
+
+# -- issue #36 : torrents/add interprète le JSON de qBittorrent 5.x ---------
+
+
+def _add_client(server: Any, **kwargs: Any) -> QbitClient:
+    return QbitClient(
+        server.url, QBIT_USER, QBIT_PASS, timeout=2.0, poll_interval=0.05, **kwargs
+    )
+
+
+def test_client_add_torrent_accepts_qbittorrent_5_json_success(qbit_server: Any) -> None:
+    """Corps JSON réel de qBittorrent 5.3.1 : succès, pas 502."""
+    qbit_server.state["add_mode"] = "json"
+    torrent_hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
+    client = _add_client(qbit_server, add_timeout=2.0)
+    try:
+        torrent = client.add_torrent(f"magnet:?xt=urn:btih:{torrent_hash}")
+    finally:
+        client.close()
+    assert torrent["hash"] == torrent_hash
+    assert [t["hash"] for t in qbit_server.state["torrents"]] == [torrent_hash]
+
+
+def test_client_add_torrent_rejects_qbittorrent_5_json_failure(qbit_server: Any) -> None:
+    """failure_count >= 1 : échec explicite, corps brut inclus dans le message."""
+    qbit_server.state["add_mode"] = "json_failure"
+    qbit_server.state["add_register"] = False
+    client = _add_client(qbit_server)
+    try:
+        with pytest.raises(QbitError) as excinfo:
+            client.add_torrent("magnet:?xt=urn:btih:" + "b" * 40)
+    finally:
+        client.close()
+    message = str(excinfo.value)
+    assert "failure_count=1" in message
+    assert "success_count=0" in message
+    assert "added_torrent_ids" in message  # corps brut tronqué présent
+    assert qbit_server.state["torrents"] == []
+
+
+def test_client_add_torrent_accepts_legacy_ok_body(qbit_server: Any) -> None:
+    """Non-régression qBittorrent 4.x : le corps texte « Ok. » reste un succès."""
+    assert qbit_server.state["add_mode"] == "ok"
+    torrent_hash = "c" * 40
+    client = _add_client(qbit_server)
+    try:
+        torrent = client.add_torrent(f"magnet:?xt=urn:btih:{torrent_hash}")
+    finally:
+        client.close()
+    assert torrent["hash"] == torrent_hash
+
+
+def test_client_add_torrent_fails_when_announced_hash_absent(qbit_server: Any) -> None:
+    """Succès annoncé mais hash jamais visible dans /torrents/info → échec clair."""
+    qbit_server.state["add_mode"] = "json"
+    qbit_server.state["add_register"] = False
+    torrent_hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
+    client = _add_client(qbit_server, add_timeout=0.3)
+    try:
+        with pytest.raises(QbitError) as excinfo:
+            client.add_torrent(f"magnet:?xt=urn:btih:{torrent_hash}")
+    finally:
+        client.close()
+    message = str(excinfo.value)
+    assert "absent" in message
+    assert torrent_hash in message
+    assert "success_count" in message  # la réponse annoncée reste traçable
+
+
+def test_router_magnet_with_qbittorrent_5_json_returns_added(qbit_server: Any) -> None:
+    """Reproduction de #36 : /grab aimant ne doit plus répondre 502."""
+    qbit_server.state["add_mode"] = "json"
+    torrent_hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
+    client = _add_client(qbit_server)
+    router = TorrentRouter(client)
+    try:
+        response = router.grab(
+            Result(
+                title="Big Buck Bunny",
+                source="prowlarr",
+                magnet=f"magnet:?xt=urn:btih:{torrent_hash}",
+                url=f"magnet:?xt=urn:btih:{torrent_hash}",
+            )
+        )
+    finally:
+        client.close()
+    assert response["hash"] == torrent_hash
+    assert [t["hash"] for t in qbit_server.state["torrents"]] == [torrent_hash]
 
 
 def test_search_returns_results_from_both_sources(tmp_path: Path, qbit_server: Any, prowlarr_server: Any) -> None:

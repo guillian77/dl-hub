@@ -36,8 +36,10 @@ class TorrentRouter:
         # 1) Aimant : identique quelle que soit la source.
         if result.magnet or result.url.lower().startswith("magnet:"):
             url = result.magnet or result.url
-            self._client.add_torrent(url, savepath=self.savepath, category=self.category)
-            return self._response(url)
+            torrent = self._client.add_torrent(
+                url, savepath=self.savepath, category=self.category
+            )
+            return self._response(url, torrent)
 
         url = result.url
         if not url:
@@ -45,8 +47,10 @@ class TorrentRouter:
 
         # 2) Fichier .torrent direct : endpoint standard.
         if _is_torrent_file(url):
-            self._client.add_torrent(url, savepath=self.savepath, category=self.category)
-            return self._response(url)
+            torrent = self._client.add_torrent(
+                url, savepath=self.savepath, category=self.category
+            )
+            return self._response(url, torrent)
 
         # 3) Résultat de plugin qBittorrent : l'URL est une page HTML que seul
         #    le plugin sait résoudre. On passe par search/downloadTorrent,
